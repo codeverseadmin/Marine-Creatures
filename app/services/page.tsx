@@ -46,7 +46,7 @@ const SERVICES_FAQS = [
   {
     question: 'How frequently should a luxury marine aquarium be maintained?',
     answer:
-      'We recommend scheduled care visits every 14 days (bi-weekly) for living coral reef systems, or weekly for densely stocked predator setups. Routine care includes pre-mixed 0-TDS RO/DI and probiotic salt water changes, testing alkalinity, calcium, magnesium, nitrate, and phosphate, replacing chemical adsorption media, and cleaning protein skimmers.',
+      'We recommend scheduled care visits every 14 days (bi-weekly) for living reef ecosystems, or weekly for densely stocked predator setups. Routine care includes pre-mixed 0-TDS RO/DI and probiotic salt water changes, testing alkalinity, calcium, magnesium, nitrate, and phosphate, replacing chemical adsorption media, and cleaning protein skimmers.',
   },
   {
     question: 'What are the confirmed starting prices for Marine Creatures services?',

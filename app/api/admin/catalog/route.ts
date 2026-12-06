@@ -4,6 +4,7 @@ import { ProductModel } from '@/models/Product';
 import { requirePermission } from '@/lib/rbac/guard';
 import { recordAuditLog } from '@/lib/audit';
 import { resolveAuthoritativeProduct, validateSlugAvailability, sanitizeSlug } from '@/lib/services/product-resolution';
+import { prepareCatalogVariantMutation } from '@/lib/services/variant-inventory';
 
 export async function GET(req: NextRequest) {
   const { auth, errorResponse } = await requirePermission(req, 'products.read');
@@ -36,11 +37,18 @@ export async function GET(req: NextRequest) {
       ProductModel.countDocuments({ isArchived: true }),
       ProductModel.countDocuments({
         isArchived: { $ne: true },
-        stockCount: { $gt: 0, $lte: 5 },
+        $or: [
+          { hasVariants: { $ne: true }, stockCount: { $gt: 0, $lte: 5 } },
+          { hasVariants: true, variants: { $elemMatch: { isActive: { $ne: false }, stock: { $gt: 0, $lte: 5 } } } },
+        ],
       }),
       ProductModel.countDocuments({
         isArchived: { $ne: true },
-        $or: [{ stockCount: { $lte: 0 } }, { inStock: false }],
+        $or: [
+          { stockCount: { $lte: 0 } },
+          { inStock: false },
+          { hasVariants: true, variants: { $elemMatch: { isActive: { $ne: false }, stock: { $lte: 0 } } } },
+        ],
       }),
       ProductModel.countDocuments({
         isArchived: { $ne: true },
@@ -61,67 +69,75 @@ export async function GET(req: NextRequest) {
     ]);
 
     // 2. Build Query Filters
-    const query: any = {};
+    const andConditions: any[] = [];
 
-    // Search filter across name, scientificName, sku, id, brand, category
+    // Search filter across name, scientificName, sku, id, brand, category, and variant SKU/name
     if (search) {
       const searchRegex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$or = [
-        { name: searchRegex },
-        { scientificName: searchRegex },
-        { id: searchRegex },
-        { sku: searchRegex },
-        { brand: searchRegex },
-        { category: searchRegex },
-      ];
+      andConditions.push({
+        $or: [
+          { name: searchRegex },
+          { scientificName: searchRegex },
+          { id: searchRegex },
+          { sku: searchRegex },
+          { brand: searchRegex },
+          { category: searchRegex },
+          { 'variants.sku': searchRegex },
+          { 'variants.name': searchRegex },
+          { 'variants.id': searchRegex },
+        ],
+      });
     }
 
     // Category filter
     if (category && category !== 'all') {
-      query.category = category;
+      andConditions.push({ category });
     }
 
     // Status filter
     if (status === 'active') {
-      query.isArchived = { $ne: true };
+      andConditions.push({ isArchived: { $ne: true } });
     } else if (status === 'archived') {
-      query.isArchived = true;
+      andConditions.push({ isArchived: true });
     } else if (status === 'needs_review') {
-      query.isArchived = { $ne: true };
-      query.$or = [
-        { researchStatus: 'NEEDS_REVIEW' },
-        { imageStatus: 'NEEDS_MEDIA_ASSET' },
-        { imageStatus: 'NEEDS_LICENSE_REVIEW' },
-      ];
+      andConditions.push({ isArchived: { $ne: true } });
+      andConditions.push({
+        $or: [
+          { researchStatus: 'NEEDS_REVIEW' },
+          { imageStatus: 'NEEDS_MEDIA_ASSET' },
+          { imageStatus: 'NEEDS_LICENSE_REVIEW' },
+        ],
+      });
     }
 
     // Stock state filter
     if (stockState === 'in_stock') {
-      query.inStock = true;
-      query.stockCount = { $gt: 5 };
+      andConditions.push({ inStock: true, stockCount: { $gt: 5 } });
     } else if (stockState === 'low_stock') {
-      query.stockCount = { $gt: 0, $lte: 5 };
+      andConditions.push({ stockCount: { $gt: 0, $lte: 5 } });
     } else if (stockState === 'out_of_stock') {
-      query.$or = [{ stockCount: { $lte: 0 } }, { inStock: false }];
+      andConditions.push({ $or: [{ stockCount: { $lte: 0 } }, { inStock: false }] });
     }
 
     // Image status filter
     if (imageStatus === 'verified') {
-      query.imageStatus = 'VERIFIED';
+      andConditions.push({ imageStatus: 'VERIFIED' });
     } else if (imageStatus === 'fallback') {
-      query.imageStatus = 'NEEDS_LICENSE_REVIEW';
+      andConditions.push({ imageStatus: 'NEEDS_LICENSE_REVIEW' });
     } else if (imageStatus === 'missing') {
-      query.$or = [{ images: { $size: 0 } }, { imageStatus: 'NEEDS_MEDIA_ASSET' }];
+      andConditions.push({ $or: [{ images: { $size: 0 } }, { imageStatus: 'NEEDS_MEDIA_ASSET' }] });
     } else if (imageStatus === 'needs_review') {
-      query.imageStatus = { $in: ['NEEDS_MEDIA_ASSET', 'NEEDS_LICENSE_REVIEW'] };
+      andConditions.push({ imageStatus: { $in: ['NEEDS_MEDIA_ASSET', 'NEEDS_LICENSE_REVIEW'] } });
     }
 
     // Price mode filter
     if (priceMode === 'fixed') {
-      query.priceOnRequest = { $ne: true };
+      andConditions.push({ priceOnRequest: { $ne: true } });
     } else if (priceMode === 'on_request') {
-      query.priceOnRequest = true;
+      andConditions.push({ priceOnRequest: true });
     }
+
+    const query: any = andConditions.length > 0 ? { $and: andConditions } : {};
 
     const products = await ProductModel.find(query).sort({ updatedAt: -1, createdAt: -1 }).lean();
 
@@ -181,19 +197,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify SKU uniqueness if provided
-    if (body.sku && typeof body.sku === 'string' && body.sku.trim()) {
-      const cleanSku = body.sku.trim().toUpperCase();
-      const existingSku = await ProductModel.findOne({ sku: cleanSku }).lean();
-      if (existingSku) {
-        return NextResponse.json(
-          { success: false, error: `SKU "${cleanSku}" is already assigned to "${existingSku.name}". SKU must be unique.` },
-          { status: 409 }
-        );
-      }
-      body.sku = cleanSku;
-    }
-
     // Verify category
     const validCategories = ['marine-life', 'lighting-tech', 'rock-sand', 'salt-chemistry', 'hardware'];
     if (!body.category || !validCategories.includes(body.category)) {
@@ -203,17 +206,36 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate pricing
-    const isPOR = Boolean(body.priceOnRequest);
-    let price = Number(body.price);
-    if (!isPOR && (isNaN(price) || price < 0)) {
+    // Validate SKUs and variant architecture
+    const variantPrep = await prepareCatalogVariantMutation({
+      mode: 'create',
+      incoming: body,
+    });
+    if (!variantPrep.ok) {
       return NextResponse.json(
-        { success: false, error: 'Price must be a valid non-negative number for fixed-price items.' },
-        { status: 400 }
+        { success: false, error: variantPrep.error },
+        { status: variantPrep.status }
       );
     }
-    if (isPOR) {
-      price = 0; // Standardize POR price representation
+
+    const usesVariants = Boolean(variantPrep.patch.hasVariants);
+
+    // Validate pricing (for multi-variant products, pricing derives from variants)
+    let isPOR = Boolean(body.priceOnRequest);
+    let price = Number(body.price);
+    if (usesVariants) {
+      price = Number(variantPrep.patch.price ?? 0);
+      isPOR = Boolean(variantPrep.patch.priceOnRequest);
+    } else {
+      if (!isPOR && (body.price === undefined || body.price === '' || isNaN(price) || price < 0)) {
+        return NextResponse.json(
+          { success: false, error: 'Price must be a valid non-negative number for fixed-price items.' },
+          { status: 400 }
+        );
+      }
+      if (isPOR) {
+        price = 0; // Standardize POR price representation
+      }
     }
 
     const itemType = body.itemType || (body.category === 'marine-life' ? 'live' : 'dry');
@@ -242,6 +264,7 @@ export async function POST(req: NextRequest) {
 
     const productPayload = {
       ...body,
+      ...variantPrep.patch,
       id: slug,
       name: cleanName,
       price,
@@ -249,8 +272,19 @@ export async function POST(req: NextRequest) {
       itemType,
       category: body.category,
       categoryLabel: body.categoryLabel || body.category,
-      inStock: body.inStock !== undefined ? Boolean(body.inStock) : true,
-      stockCount: typeof body.stockCount === 'number' ? body.stockCount : 10,
+      inStock: usesVariants
+        ? Boolean(variantPrep.patch.inStock)
+        : body.inStock !== undefined
+          ? Boolean(body.inStock)
+          : true,
+      stockCount: usesVariants
+        ? Number(variantPrep.patch.stockCount ?? 0)
+        : typeof body.stockCount === 'number'
+          ? body.stockCount
+          : 10,
+      ...(usesVariants && variantPrep.patch.availabilityStatus
+        ? { availabilityStatus: variantPrep.patch.availabilityStatus }
+        : {}),
       images: Array.isArray(body.images) ? body.images : [],
       videos: Array.isArray(body.videos) ? body.videos : [],
       media: Array.isArray(body.media) ? body.media : [],
@@ -349,6 +383,13 @@ export async function PATCH(req: NextRequest) {
       const newSlug = `${existing.id}-copy-${nonce}`;
       const newName = `${existing.name} (Copy)`;
 
+      const duplicatedVariants = Array.isArray(existing.variants)
+        ? existing.variants.map((v: any) => ({
+            ...v,
+            sku: v.sku ? `${String(v.sku).trim()}-COPY-${nonce.toUpperCase()}` : '',
+          }))
+        : undefined;
+
       const duplicatePayload = {
         ...existing,
         _id: undefined,
@@ -356,6 +397,7 @@ export async function PATCH(req: NextRequest) {
         slug: newSlug,
         name: newName,
         sku: undefined, // Clear SKU to prevent collision
+        ...(duplicatedVariants ? { variants: duplicatedVariants } : {}),
         isArchived: false,
         archivedAt: undefined,
         createdAt: undefined,
@@ -401,21 +443,29 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    // Check SKU uniqueness if changing SKU
-    if (updates.sku && updates.sku !== existing.sku) {
-      const cleanSku = updates.sku.trim().toUpperCase();
-      const skuConflict = await ProductModel.findOne({ sku: cleanSku, id: { $ne: resolvedCanonicalId } }).lean();
-      if (skuConflict) {
-        return NextResponse.json(
-          { success: false, error: `SKU "${cleanSku}" is already assigned to "${skuConflict.name}".` },
-          { status: 409 }
-        );
-      }
-      updates.sku = cleanSku;
+    // Validate SKU uniqueness, variant rules, and order reference protection
+    const variantPrep = await prepareCatalogVariantMutation({
+      mode: 'update',
+      productId: resolvedCanonicalId,
+      incoming: updates,
+      existing: existing as {
+        sku?: string;
+        hasVariants?: boolean;
+        variants?: Array<{ id?: string; name?: string; sku?: string }>;
+        availabilityStatus?: string;
+      },
+    });
+    if (!variantPrep.ok) {
+      return NextResponse.json(
+        { success: false, error: variantPrep.error },
+        { status: variantPrep.status }
+      );
     }
 
-    // Standardize POR price representation
-    if (updates.priceOnRequest === true) {
+    Object.assign(updates, variantPrep.patch);
+
+    // Standardize POR price representation for single-product saves
+    if (updates.priceOnRequest === true && !updates.hasVariants) {
       updates.price = 0;
     }
 
@@ -494,14 +544,14 @@ export async function PATCH(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, data: updated });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[AdminCatalog] PATCH error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
-  const { auth, errorResponse } = await requirePermission(req, 'products.archive');
+  const { errorResponse } = await requirePermission(req, 'products.archive');
   if (errorResponse) return errorResponse;
 
   try {
@@ -537,8 +587,8 @@ export async function DELETE(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true, message: `Product ${existing.id} deleted successfully.` });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[AdminCatalog] DELETE error:', error);
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
   }
 }

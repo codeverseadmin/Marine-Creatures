@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Product, ProductMedia } from '@/lib/data/products';
+import { Product, ProductMedia, ProductVariant } from '@/lib/data/products';
 import { optimizeImageForUpload } from '@/lib/image-optimizer';
 import { uploadFileChunked } from '@/lib/services/chunked-upload';
 import { VideoTrimmerModal } from '@/components/admin/video/VideoTrimmerModal';
 import { TrimResult } from '@/lib/services/video-trimmer';
+import { VariantManagerSection } from '@/components/admin/variants/VariantManagerSection';
+import { getMarketplacePriceSummary, hasProductVariants } from '@/lib/variants';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -312,98 +314,83 @@ export function ProductFormModal({
             />
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
-              Price (₹) *
-            </label>
-            <input
-              type="number"
-              required
-              placeholder="14999"
-              value={productForm.price || ''}
-              onChange={(e) => setProductForm({ ...productForm, price: Number(e.target.value) })}
-              className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400 font-bold text-cyan-300"
+          <div className="col-span-1 sm:col-span-2">
+            <VariantManagerSection
+              compact
+              hasVariants={hasProductVariants(productForm)}
+              onHasVariantsChange={(next) =>
+                setProductForm((prev) => ({
+                  ...prev,
+                  hasVariants: next,
+                  ...(next ? {} : { variants: [] }),
+                }))
+              }
+              variants={productForm.variants || []}
+              onVariantsChange={(nextVariants) => {
+                const summary = getMarketplacePriceSummary({ hasVariants: true, variants: nextVariants });
+                const totalStock = nextVariants.reduce(
+                  (sum, v) => (v.isActive === false ? sum : sum + Math.max(0, Number(v.stock ?? v.stockCount ?? 0))),
+                  0,
+                );
+                setProductForm((prev) => ({
+                  ...prev,
+                  hasVariants: true,
+                  variants: nextVariants as ProductVariant[],
+                  price: summary.minPrice,
+                  priceOnRequest: summary.kind === 'por',
+                  stockCount: totalStock,
+                  inStock: summary.purchasableVariantCount > 0,
+                }));
+              }}
+              parentSku={productForm.sku}
+              parentImages={productForm.images || []}
             />
           </div>
 
-          {/* Variant-Specific Pricing Section */}
-          {productForm.variants && productForm.variants.length > 0 && (
-            <div className="col-span-1 sm:col-span-2 p-4 rounded-2xl bg-slate-900/80 border border-cyan-500/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-cyan-300 block">
-                    Model / Variant-Specific Pricing
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    Each variant has independent authoritative catalogue pricing. Base price represents the starting tier.
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
-                  {productForm.variants.length} Variants
-                </span>
+          {!hasProductVariants(productForm) && (
+            <>
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
+                  Price (₹) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  placeholder="14999"
+                  value={productForm.price || ''}
+                  onChange={(e) => setProductForm({ ...productForm, price: Number(e.target.value) })}
+                  className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400 font-bold text-cyan-300"
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {productForm.variants.map((v, idx) => (
-                  <div key={v.id || idx} className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-white truncate block">
-                        {v.name}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        Model ID: {v.id.toUpperCase()}
-                      </span>
-                    </div>
-                    <div className="w-28 shrink-0">
-                      <div className="relative">
-                        <span className="absolute left-2.5 top-2.5 text-xs text-slate-400 font-bold">₹</span>
-                        <input
-                          type="number"
-                          value={v.price ?? ''}
-                          placeholder={String(productForm.price || 0)}
-                          onChange={(e) => {
-                            const newPrice = Number(e.target.value);
-                            const updated = (productForm.variants || []).map((item, i) =>
-                              i === idx ? { ...item, price: newPrice } : item
-                            );
-                            setProductForm({ ...productForm, variants: updated });
-                          }}
-                          className="w-full h-9 pl-6 pr-2 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 text-xs font-bold focus:outline-none focus:border-cyan-400"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
+                  Original Price / MRP (₹)
+                </label>
+                <input
+                  type="number"
+                  placeholder="17999"
+                  value={productForm.originalPrice || ''}
+                  onChange={(e) => setProductForm({ ...productForm, originalPrice: Number(e.target.value) })}
+                  className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400"
+                />
               </div>
-            </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
+                  Current Stock Units *
+                </label>
+                <input
+                  type="number"
+                  required
+                  placeholder="10"
+                  value={productForm.stockCount ?? 0}
+                  onChange={(e) => setProductForm({ ...productForm, stockCount: Number(e.target.value) })}
+                  className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400 font-bold"
+                />
+              </div>
+            </>
           )}
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
-              Original Price / MRP (₹)
-            </label>
-            <input
-              type="number"
-              placeholder="17999"
-              value={productForm.originalPrice || ''}
-              onChange={(e) => setProductForm({ ...productForm, originalPrice: Number(e.target.value) })}
-              className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
-              Current Stock Units *
-            </label>
-            <input
-              type="number"
-              required
-              placeholder="10"
-              value={productForm.stockCount ?? 0}
-              onChange={(e) => setProductForm({ ...productForm, stockCount: Number(e.target.value) })}
-              className="w-full h-12 px-4 rounded-xl bg-slate-900 border border-slate-700 text-white text-sm focus:outline-none focus:border-cyan-400 font-bold"
-            />
-          </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-300 block mb-1.5 uppercase tracking-wider">
@@ -418,18 +405,20 @@ export function ProductFormModal({
             />
           </div>
 
-          <div className="sm:col-span-2 flex items-center gap-3 bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
-            <input
-              type="checkbox"
-              id="inStockCheck"
-              checked={productForm.inStock}
-              onChange={(e) => setProductForm({ ...productForm, inStock: e.target.checked })}
-              className="w-6 h-6 rounded text-cyan-400 bg-slate-800 border-slate-700"
-            />
-            <label htmlFor="inStockCheck" className="text-sm text-white font-semibold cursor-pointer">
-              Mark as Available for Customer Checkout
-            </label>
-          </div>
+          {!hasProductVariants(productForm) && (
+            <div className="sm:col-span-2 flex items-center gap-3 bg-slate-900/90 p-4 rounded-2xl border border-slate-800">
+              <input
+                type="checkbox"
+                id="inStockCheck"
+                checked={productForm.inStock}
+                onChange={(e) => setProductForm({ ...productForm, inStock: e.target.checked })}
+                className="w-6 h-6 rounded text-cyan-400 bg-slate-800 border-slate-700"
+              />
+              <label htmlFor="inStockCheck" className="text-sm text-white font-semibold cursor-pointer">
+                Mark as Available for Customer Checkout
+              </label>
+            </div>
+          )}
 
           {/* Media Gallery Manager (Photos & Videos Slideshow) */}
           <div className="sm:col-span-2 space-y-3 pt-2 border-t border-slate-800/80">

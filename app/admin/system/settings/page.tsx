@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function SystemSettingsAdminRoute() {
-  return <AdminPage initialTab="system" initialSubtab="settings" />;
+  return <AdminView initialTab="system" initialSubtab="settings" />;
 }

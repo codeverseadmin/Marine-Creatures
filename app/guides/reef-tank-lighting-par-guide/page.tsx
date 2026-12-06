@@ -8,7 +8,7 @@ import {
 } from '@/lib/seo/structuredData';
 
 export const metadata: Metadata = {
-  title: 'Reef Tank Lighting & PAR Selection Guide for Living Corals',
+  title: 'Reef Tank Lighting & PAR Selection Guide for Living Reef Life',
   description:
     'Authoritative reef aquarium lighting guide. Understand Photosynthetic Active Radiation (PAR), 395nm UV, royal blue spectrums, and app-controlled LED fixture selection.',
   alternates: {
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Reef Tank Lighting & PAR Selection Guide | Marine Creatures',
     description:
-      'Master coral PAR targets (Soft: 50–100, LPS: 100–180, SPS: 200–350+), 4-channel spectrum control, and fixture sizing with NemoLight Extreme.',
+      'Master photosynthetic PAR targets (Soft: 50–100, LPS: 100–180, SPS: 200–350+), 4-channel spectrum control, and fixture sizing with NemoLight Extreme.',
     url: `${SITE_CONFIG.url}/guides/reef-tank-lighting-par-guide`,
     siteName: SITE_CONFIG.name,
     locale: 'en_IN',
@@ -44,17 +44,17 @@ const ARTICLE_FAQS = [
   {
     question: 'What is PAR in marine aquarium lighting and why does it matter?',
     answer:
-      'Photosynthetic Active Radiation (PAR) measures the light quantum flux between 400nm and 700nm that zooxanthellae micro-algae living inside coral tissue can utilize for photosynthesis. Insufficient PAR results in coral starvation and tissue browning, while excessive PAR causes photo-inhibition and coral bleaching.',
+      'Photosynthetic Active Radiation (PAR) measures the light quantum flux between 400nm and 700nm that symbiotic zooxanthellae micro-algae living inside invertebrate tissue can utilize for photosynthesis. Insufficient PAR results in biological starvation and tissue browning, while excessive PAR causes photo-inhibition and pigment bleaching.',
   },
   {
-    question: 'What are the optimal PAR targets for Soft, LPS, and SPS corals?',
+    question: 'What are the optimal PAR targets for Soft, LPS, and SPS reef life?',
     answer:
-      'Recommended PAR ranges at depth are: Soft corals (Zoanthids, Mushrooms, Leathers): 50–100 PAR; Large Polyp Stony (LPS) corals (Torches, Hammers, Brains): 100–180 PAR; Small Polyp Stony (SPS) corals (Acropora, Montipora): 200–350+ PAR.',
+      'Recommended PAR ranges at depth are: Soft polyps (Zoanthids, Mushrooms, Leathers): 50–100 PAR; Large Polyp Stony (LPS) specimens (Torches, Hammers, Brains): 100–180 PAR; Small Polyp Stony (SPS) specimens (Acropora, Montipora): 200–350+ PAR.',
   },
   {
-    question: 'Why are 395nm UV and 450nm Royal Blue wavelengths critical for corals?',
+    question: 'Why are 395nm UV and 450nm Royal Blue wavelengths critical for reef organisms?',
     answer:
-      'Wavelengths in the 395nm (near-UV) and 450nm (Royal Blue) range excite green fluorescent proteins (GFP) and cyan fluorescent proteins inside coral tissue. This stimulation triggers vivid bioluminescent pigmentation and fuels the chlorophyll-a absorption peak without encouraging green hair algae proliferation.',
+      'Wavelengths in the 395nm (near-UV) and 450nm (Royal Blue) range excite green fluorescent proteins (GFP) and cyan fluorescent proteins inside polyp tissue. This stimulation triggers vivid bioluminescent pigmentation and fuels the chlorophyll-a absorption peak without encouraging green hair algae proliferation.',
   },
   {
     question: 'How long should an aquarium reef lighting photoperiod run each day?',
@@ -74,7 +74,7 @@ export default function ReefTankLightingParGuidePage() {
 
   const breadcrumbJsonLd = generateBreadcrumbJsonLd(breadcrumbs);
   const articleJsonLd = generateArticleJsonLd({
-    title: 'Reef Tank Lighting & PAR Selection Guide for Living Corals',
+    title: 'Reef Tank Lighting & PAR Selection Guide for Living Reef Life',
     description:
       'Authoritative reef aquarium lighting guide. Understand Photosynthetic Active Radiation (PAR), 395nm UV, royal blue spectrums, and app-controlled LED fixture selection.',
     url: canonicalUrl,
@@ -131,7 +131,7 @@ export default function ReefTankLightingParGuidePage() {
         </div>
         <h1 className="font-display text-3xl sm:text-5xl md:text-6xl text-white font-light max-w-4xl leading-tight">
           Reef Tank Lighting &amp; PAR Guide:<br />
-          <em className="font-normal text-cyan-300">Spectral Science for Living Corals</em>
+          <em className="font-normal text-cyan-300">Spectral Science for Living Reef Life</em>
         </h1>
         <p className="font-body text-xs sm:text-sm text-[--color-muted] mt-3">
           Curated by Suraj Shasmal, Founder &amp; Lead Aquarist at Marine Creatures, Kolkata.
@@ -146,14 +146,14 @@ export default function ReefTankLightingParGuidePage() {
             DIRECT ANSWER SUMMARY
           </span>
           <p className="font-body text-sm sm:text-base text-slate-100 leading-relaxed font-light">
-            Selecting marine aquarium lighting requires matching fixture power and spectrum to coral biology: <strong>Soft corals thrive under 50–100 PAR</strong>, <strong>LPS corals require 100–180 PAR</strong>, and <strong>SPS corals demand 200–350+ PAR</strong>. The ideal spectrum emphasizes <strong>395nm near-UV and 450nm Royal Blue wavelengths</strong> to excite coral fluorescent proteins, controlled via a <strong>10–12 hour progressive photoperiod ramp</strong> using modern smart Bluetooth/Wi-Fi LED fixtures.
+            Selecting marine aquarium lighting requires matching fixture power and spectrum to reef biology: <strong>Soft polyps thrive under 50–100 PAR</strong>, <strong>LPS specimens require 100–180 PAR</strong>, and <strong>SPS specimens demand 200–350+ PAR</strong>. The ideal spectrum emphasizes <strong>395nm near-UV and 450nm Royal Blue wavelengths</strong> to excite natural fluorescent proteins, controlled via a <strong>10–12 hour progressive photoperiod ramp</strong> using modern smart Bluetooth/Wi-Fi LED fixtures.
           </p>
         </div>
 
-        {/* Section 1: PAR Distribution Across Coral Biotopes */}
+        {/* Section 1: PAR Distribution Across Reef Biotopes */}
         <section className="mb-14 space-y-4">
           <h2 className="font-display text-2xl sm:text-3xl text-white font-light">
-            1. Target PAR Zones by Coral Species
+            1. Target PAR Zones by Reef Species
           </h2>
           <p className="font-body text-xs sm:text-sm text-[--color-muted] leading-relaxed">
             In reef aquariums, light intensity decreases exponentially with water depth and surface wave refraction. Aquascaping should align with three distinct PAR zones:
@@ -162,10 +162,10 @@ export default function ReefTankLightingParGuidePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 my-6">
             <div className="p-6 rounded-2xl border border-white/10 bg-[rgba(5,15,22,0.6)]">
               <span className="text-xl font-mono text-cyan-400 font-light block mb-2">Zone 01: Low Light</span>
-              <h3 className="font-display text-lg text-white mb-1">Soft Corals &amp; Polyps</h3>
+              <h3 className="font-display text-lg text-white mb-1">Soft Polyps &amp; Invertebrates</h3>
               <div className="text-xs font-mono text-cyan-300 mb-2">50 – 100 PAR</div>
               <p className="font-body text-xs text-[--color-muted] leading-relaxed">
-                Positioned in lower rockwork or sandbed substrate. Species include Zoanthids, Discosoma mushrooms, Ricordea, and leather corals.
+                Positioned in lower rockwork or sandbed substrate. Species include Zoanthids, Discosoma mushrooms, Ricordea, and leather polyps.
               </p>
             </div>
             <div className="p-6 rounded-2xl border border-white/10 bg-[rgba(5,15,22,0.6)]">

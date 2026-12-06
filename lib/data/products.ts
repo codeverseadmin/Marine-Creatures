@@ -32,6 +32,12 @@ export interface ProductVariant {
   name: string;
   sku?: string;
   price?: number;
+  priceType?: 'standard' | 'por';
+  priceOnRequest?: boolean;
+  stock?: number;
+  stockCount?: number;
+  isActive?: boolean;
+  image?: string | null;
   specs?: Record<string, string>;
   inStock?: boolean;
   warranty?: ProductWarranty;
@@ -69,6 +75,7 @@ export interface Product {
   rarity?: string;
   feedingCondition?: string;
   origin?: string;
+  hasVariants?: boolean;
   variants?: ProductVariant[];
   images: string[];
   imageStatus?: 'VERIFIED' | 'NEEDS_LICENSE_REVIEW' | 'NEEDS_MEDIA_ASSET';

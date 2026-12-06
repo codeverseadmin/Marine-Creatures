@@ -7,6 +7,10 @@ export type OrderProgressStep = 'placed' | 'quarantine' | 'packed' | 'dispatched
 
 export interface OrderItem {
   product: Product;
+  parentProductId?: string;
+  variantId?: string;
+  variantName?: string;
+  sku?: string;
   quantity: number;
   priceOnRequest?: boolean;
   agreedUnitPrice?: number;
@@ -166,19 +170,29 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
               : (it.price ?? it.product?.price ?? 0);
 
             return {
-              product: it.product || {
-                id: it.id,
-                name: it.name,
-                price: unitPrice,
-                category: it.category || 'marine-life',
-                categoryLabel: it.category || 'Marine Life',
-                stockCount: 10,
-                inStock: true,
-                images: it.image ? [it.image] : [],
-                shortDesc: '',
-                description: '',
-                priceOnRequest: isPor,
-              },
+              parentProductId: it.parentProductId || it.product?.parentProductId,
+              variantId: it.variantId || it.product?.variantId,
+              variantName: it.variantName || it.product?.variantName,
+              sku: it.sku || it.product?.sku,
+              product: it.product
+                ? {
+                    ...it.product,
+                    sku: it.sku || it.product.sku,
+                  }
+                : {
+                    id: it.id,
+                    sku: it.sku,
+                    name: it.name,
+                    price: unitPrice,
+                    category: it.category || 'marine-life',
+                    categoryLabel: it.category || 'Marine Life',
+                    stockCount: 10,
+                    inStock: true,
+                    images: it.image ? [it.image] : [],
+                    shortDesc: '',
+                    description: '',
+                    priceOnRequest: isPor,
+                  },
               quantity: it.quantity || 1,
               priceOnRequest: isPor,
               agreedUnitPrice: it.agreedUnitPrice,
@@ -186,6 +200,7 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
               pricedAt: it.pricedAt,
               pricedBy: it.pricedBy,
               originalPriceStatus: it.originalPriceStatus,
+              warranty: it.warranty,
             };
           })
         : [];
@@ -361,6 +376,10 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
           createdAt: now,
           items: orderData.items.map((it) => ({
             id: it.product.id,
+            parentProductId: it.parentProductId,
+            variantId: it.variantId,
+            variantName: it.variantName,
+            sku: it.sku || it.product.sku,
             name: it.product.name,
             price: it.product.price,
             quantity: it.quantity,

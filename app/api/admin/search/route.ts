@@ -25,8 +25,18 @@ export async function GET(req: NextRequest) {
 
     const [products, orders, customers, enquiries, projects, caseStudies] = await Promise.all([
       ProductModel.find(
-        { $or: [{ id: regex }, { name: regex }, { scientificName: regex }, { brand: regex }] },
-        { id: 1, name: 1, price: 1, categoryLabel: 1 }
+        {
+          $or: [
+            { id: regex },
+            { sku: regex },
+            { name: regex },
+            { scientificName: regex },
+            { brand: regex },
+            { 'variants.sku': regex },
+            { 'variants.name': regex },
+          ],
+        },
+        { id: 1, sku: 1, name: 1, price: 1, categoryLabel: 1, hasVariants: 1, variants: 1 }
       ).limit(5).lean(),
 
       OrderModel.find(

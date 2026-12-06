@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ variant?: string }>;
 }
 
 // Dedicated high-intent semantic aliases for the Nemo product cluster
@@ -50,6 +51,27 @@ const NEMO_ALIASES: Record<
   },
 };
 
+function sanitizeProductWarrantyNotes<T extends Product | undefined>(doc: T): T {
+  if (!doc) return doc;
+  const copy = { ...doc } as Product;
+  if (copy.warranty && typeof copy.warranty === 'object') {
+    const nextWarranty = { ...copy.warranty };
+    delete nextWarranty.internalNotes;
+    copy.warranty = nextWarranty;
+  }
+  if (Array.isArray(copy.variants)) {
+    copy.variants = copy.variants.map((v) => {
+      if (v?.warranty && typeof v.warranty === 'object') {
+        const nextVWarranty = { ...v.warranty };
+        delete nextVWarranty.internalNotes;
+        return { ...v, warranty: nextVWarranty };
+      }
+      return v;
+    });
+  }
+  return copy as T;
+}
+
 async function resolveProductAndVariant(id: string): Promise<{
   product: Product | undefined;
   variantId?: string;
@@ -58,6 +80,31 @@ async function resolveProductAndVariant(id: string): Promise<{
   canonicalSlug: string;
 }> {
   const alias = NEMO_ALIASES[id.toLowerCase()];
+  const targetLookupId = alias ? alias.parentId : id;
+
+  // Query MongoDB first so live variant stock, active toggles, and pricing updates reflect immediately
+  try {
+    const mongoDoc = await resolveAuthoritativeProduct(targetLookupId, { lean: true });
+    if (mongoDoc) {
+      const sanitized = sanitizeProductWarrantyNotes(mongoDoc as unknown as Product);
+      if (alias) {
+        return {
+          product: sanitized,
+          variantId: alias.variantId,
+          customTitle: alias.title,
+          customDesc: alias.metaDesc,
+          canonicalSlug: id.toLowerCase(),
+        };
+      }
+      return {
+        product: sanitized,
+        canonicalSlug: mongoDoc.slug || mongoDoc.id,
+      };
+    }
+  } catch (err) {
+    console.warn('MongoDB product resolution fallback notice:', err);
+  }
+
   if (alias) {
     const parent = PRODUCTS.find((p) => p.id === alias.parentId);
     return {
@@ -75,28 +122,6 @@ async function resolveProductAndVariant(id: string): Promise<{
       product: directProduct,
       canonicalSlug: (directProduct as any).slug || directProduct.id,
     };
-  }
-
-  // Fallback to MongoDB authoritative resolution
-  try {
-    const mongoDoc = await resolveAuthoritativeProduct(id, { lean: true });
-    if (mongoDoc) {
-      // Strip admin-only internalNotes for customer product detail view
-      if (mongoDoc.warranty) {
-        delete (mongoDoc.warranty as any).internalNotes;
-      }
-      if (Array.isArray(mongoDoc.variants)) {
-        mongoDoc.variants.forEach((v: any) => {
-          if (v.warranty) delete v.warranty.internalNotes;
-        });
-      }
-      return {
-        product: mongoDoc as any,
-        canonicalSlug: mongoDoc.slug || mongoDoc.id,
-      };
-    }
-  } catch (err) {
-    console.warn('MongoDB product resolution fallback notice:', err);
   }
 
   return {
@@ -176,13 +201,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function ProductDetailPage({ params }: Props) {
+export default async function ProductDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const { product, variantId, customTitle, canonicalSlug } =
     await resolveProductAndVariant(id);
 
   if (!product) notFound();
 
+  const effectiveVariantId = variantId || resolvedSearchParams?.variant;
   const canonicalUrl = `${SITE_CONFIG.url}/marketplace/${canonicalSlug}`;
   const seoData = CATALOG_SEO_MAP[product.id];
 
@@ -192,7 +219,7 @@ export default async function ProductDetailPage({ params }: Props) {
   const relatedUrls = relatedProducts.map((p) => `/marketplace/${p.id}`);
 
   // Structured Data (Product + Breadcrumbs + Machine-Readable Compatibility Graph)
-  const productJsonLd = generateProductJsonLd(product, canonicalUrl, variantId, relatedUrls);
+  const productJsonLd = generateProductJsonLd(product, canonicalUrl, effectiveVariantId, relatedUrls);
 
   const breadcrumbs = [
     { name: 'Home', url: '/' },
@@ -267,7 +294,7 @@ export default async function ProductDetailPage({ params }: Props) {
       <ProductDetailView
         product={product}
         relatedProducts={relatedProducts}
-        initialVariantId={variantId}
+        initialVariantId={effectiveVariantId}
         imageAlt={seoData?.imageAlt}
         serviceConnection={serviceConnection}
       />

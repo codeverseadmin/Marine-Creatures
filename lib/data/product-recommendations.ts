@@ -35,14 +35,14 @@ const DETERMINISTIC_RULE_MAP: Record<
       relationType: 'compatible_equipment',
       relationLabel: 'Photosynthetic Bio-Filtration',
       explanation:
-        'High-intensity coral reef illumination accelerates metabolic activity, requiring heavy foam fractionation to export organic waste.',
+        'High-intensity reef illumination accelerates metabolic activity, requiring heavy foam fractionation to export organic waste.',
     },
     {
       targetId: 'quantum-mixed-macro-probiotic-salt-22kg',
       relationType: 'related_accessory',
       relationLabel: 'Reef Calcification Salt',
       explanation:
-        'Calibrated to 8 dKH at 35 ppt with included ICP-OES batch analysis to support rapid coral calcification under full-spectrum PAR.',
+        'Calibrated to 8 dKH at 35 ppt with included ICP-OES batch analysis to support rapid skeletal calcification under full-spectrum PAR.',
     },
     {
       targetId: 'by-par-synthetic-adsorbent',

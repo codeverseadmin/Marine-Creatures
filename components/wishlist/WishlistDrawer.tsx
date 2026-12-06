@@ -6,6 +6,7 @@ import { useWishlist } from '@/lib/context/WishlistContext';
 import { useCart } from '@/lib/context/CartContext';
 import { SITE_CONFIG } from '@/lib/config';
 import { ProductThumbnail } from '@/components/ui/ProductThumbnail';
+import { getMarketplacePriceSummary, hasProductVariants, isProductAvailable } from '@/lib/variants';
 
 export function WishlistDrawer() {
   const { wishlist, isWishlistOpen, setIsWishlistOpen, removeFromWishlist, clearWishlist, wishlistCount } = useWishlist();
@@ -42,6 +43,9 @@ export function WishlistDrawer() {
   if (!isWishlistOpen) return null;
 
   const handleMoveToCart = (product: any, e: React.MouseEvent) => {
+    if (hasProductVariants(product) || !isProductAvailable(product)) {
+      return;
+    }
     addToCart(product, 1, e);
     removeFromWishlist(product.id);
     setIsCartOpen(true);
@@ -50,7 +54,7 @@ export function WishlistDrawer() {
   const handleInquireAll = () => {
     if (wishlist.length === 0) return;
     const summary = wishlist
-      .map((p) => `• ${p.name} — ₹${p.price.toLocaleString('en-IN')}`)
+      .map((p) => `• ${p.name} — ${getMarketplacePriceSummary(p).label}`)
       .join('\n');
     const msg = `Hi Marine Creatures! I have saved the following specimens to my wishlist:\n\n${summary}\n\nCan you confirm current quarantine status and live arrival availability for my location?`;
     window.open(`https://wa.me/${SITE_CONFIG.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
@@ -153,9 +157,9 @@ export function WishlistDrawer() {
                       </h4>
                       <div className="flex items-baseline gap-2 mt-0.5">
                         <span className="font-display text-sm sm:text-base text-white font-medium">
-                          ₹{product.price.toLocaleString('en-IN')}
+                          {getMarketplacePriceSummary(product).label}
                         </span>
-                        {product.originalPrice && (
+                        {!hasProductVariants(product) && product.originalPrice && product.originalPrice > product.price && (
                           <span className="text-[10px] text-slate-500 line-through">
                             ₹{product.originalPrice.toLocaleString('en-IN')}
                           </span>
@@ -166,14 +170,25 @@ export function WishlistDrawer() {
 
                   {/* Actions */}
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {hasProductVariants(product) ? (
+                      <Link
+                        href={`/marketplace/${product.id}`}
+                        onClick={() => setIsWishlistOpen(false)}
+                        className="h-9 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-bold uppercase tracking-wider flex items-center gap-1"
+                      >
+                        Select
+                      </Link>
+                    ) : (
                     <button
                       onClick={(e) => handleMoveToCart(product, e)}
-                      className="h-9 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold uppercase tracking-wider active:scale-95 shadow-md flex items-center gap-1"
+                      disabled={!isProductAvailable(product)}
+                      className="h-9 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold uppercase tracking-wider active:scale-95 shadow-md flex items-center gap-1 disabled:opacity-40"
                       title="Move to Shopping Bag"
                     >
                       <span>+</span>
                       <span className="hidden xs:inline">BAG</span>
                     </button>
+                    )}
                     <button
                       onClick={() => removeFromWishlist(product.id)}
                       className="w-9 h-9 rounded-xl border border-white/10 hover:border-red-400 text-slate-400 hover:text-red-400 flex items-center justify-center text-xs transition-colors"

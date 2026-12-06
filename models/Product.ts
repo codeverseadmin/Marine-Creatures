@@ -60,13 +60,19 @@ export interface IProductDocument extends Document {
   rarity?: string;
   feedingCondition?: string;
   origin?: string;
+  hasVariants?: boolean;
   variants?: Array<{
     id: string;
     name: string;
     sku?: string;
     price?: number;
-    specs?: Record<string, string>;
+    priceType?: 'standard' | 'por';
+    priceOnRequest?: boolean;
+    stock?: number;
     inStock?: boolean;
+    isActive?: boolean;
+    image?: string;
+    specs?: Record<string, string>;
     warranty?: IProductWarranty;
   }>;
   warranty?: IProductWarranty;
@@ -147,12 +153,18 @@ const ProductSchema = new Schema<IProductDocument>(
     rarity: { type: String },
     feedingCondition: { type: String },
     origin: { type: String },
+    hasVariants: { type: Boolean },
     variants: [
       {
-        id: String,
-        name: String,
-        sku: String,
+        id: { type: String, required: true },
+        name: { type: String, required: true },
+        sku: { type: String, trim: true, index: { sparse: true } },
         price: Number,
+        priceType: { type: String, enum: ['standard', 'por'] },
+        priceOnRequest: Boolean,
+        stock: { type: Number, min: 0 },
+        isActive: { type: Boolean, default: true },
+        image: String,
         specs: Schema.Types.Mixed,
         inStock: Boolean,
         warranty: {

@@ -178,6 +178,11 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
           ? item.agreedUnitPrice
           : (item.price || 0);
         return {
+          id:            item.id,
+          parentProductId: item.parentProductId,
+          variantId:     item.variantId,
+          variantName:   item.variantName,
+          sku:           item.sku,
           name:          item.name,
           price:         unitPrice,
           quantity:      item.quantity || 1,

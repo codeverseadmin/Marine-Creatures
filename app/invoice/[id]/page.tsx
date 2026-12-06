@@ -703,23 +703,41 @@ export default function InvoicePage({ params }: InvoicePageProps) {
             <thead>
               <tr className="border-b border-slate-800 bg-slate-950/80 text-slate-400 font-semibold uppercase tracking-wider print:bg-slate-100 print:text-black print:border-black/30">
                 <th className="p-3 w-12 text-center">#</th>
-                <th className="p-3">Specimen / Marine Item Description</th>
-                <th className="p-3 text-center">HSN/SAC</th>
+                <th className="p-3">Product</th>
+                <th className="p-3">Variant</th>
+                <th className="p-3 text-center">SKU</th>
                 <th className="p-3 text-center">Qty</th>
-                <th className="p-3 text-right">Unit Rate</th>
-                <th className="p-3 text-right">Total Amount</th>
+                <th className="p-3 text-right">Unit Price</th>
+                <th className="p-3 text-right">Total</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 print:divide-black/20">
-              {order.items?.map((item: any, idx: number) => (
+              {order.items?.map((item: any, idx: number) => {
+                const rawName = item.product?.name || item.name || 'Marine Item';
+                const explicitVariant = item.variantName || item.product?.variantName;
+                const splitParts = rawName.includes(' — ') ? rawName.split(' — ') : null;
+                const displayProductName =
+                  explicitVariant && rawName.endsWith(` — ${explicitVariant}`)
+                    ? rawName.slice(0, rawName.length - ` — ${explicitVariant}`.length)
+                    : splitParts
+                      ? splitParts[0]
+                      : rawName;
+                const displayVariant =
+                  explicitVariant || (splitParts && splitParts.length > 1 ? splitParts.slice(1).join(' — ') : 'Standard');
+                const displaySku = item.sku || item.product?.sku || item.variantId || item.id || '—';
+                const unitPrice = typeof item.agreedUnitPrice === 'number' && item.agreedUnitPrice > 0
+                  ? item.agreedUnitPrice
+                  : (item.price && item.price > 0 ? item.price : (item.product?.price || 0));
+
+                return (
                 <tr key={idx} className="hover:bg-slate-900/30 print:hover:bg-transparent">
                   <td className="p-3 text-center font-mono text-slate-500 print:text-slate-700">{idx + 1}</td>
                   <td className="p-3">
                     <div className="font-bold text-white print:text-black text-xs sm:text-sm">
-                      {item.product?.name || item.name}
+                      {displayProductName}
                     </div>
                     <div className="text-[11px] text-slate-400 print:text-slate-600">
-                      Category: {item.product?.categoryLabel || item.category || 'Marine Supplies'}
+                      Category: {item.product?.categoryLabel || item.category || 'Marine Supplies'} • HSN: 0301
                     </div>
                     {(item.warranty?.hasWarranty || item.product?.warranty?.enabled) ? (
                       <div className="text-[11px] text-cyan-400 print:text-sky-700 font-semibold flex items-center gap-1 mt-0.5">
@@ -734,26 +752,18 @@ export default function InvoicePage({ params }: InvoicePageProps) {
                       </div>
                     )}
                   </td>
-                  <td className="p-3 text-center font-mono text-slate-400 print:text-slate-700">0301</td>
+                  <td className="p-3 text-slate-200 print:text-black font-medium">{displayVariant}</td>
+                  <td className="p-3 text-center font-mono text-slate-400 print:text-slate-700 text-[11px]">{displaySku}</td>
                   <td className="p-3 text-center font-mono font-bold text-white print:text-black">{item.quantity}</td>
                   <td className="p-3 text-right font-mono text-slate-300 print:text-black">
-                    ₹{(() => {
-                      const unitPrice = typeof item.agreedUnitPrice === 'number' && item.agreedUnitPrice > 0
-                        ? item.agreedUnitPrice
-                        : (item.price && item.price > 0 ? item.price : (item.product?.price || 0));
-                      return unitPrice.toLocaleString('en-IN');
-                    })()}
+                    ₹{unitPrice.toLocaleString('en-IN')}
                   </td>
                   <td className="p-3 text-right font-mono font-bold text-cyan-300 print:text-black">
-                    ₹{(() => {
-                      const unitPrice = typeof item.agreedUnitPrice === 'number' && item.agreedUnitPrice > 0
-                        ? item.agreedUnitPrice
-                        : (item.price && item.price > 0 ? item.price : (item.product?.price || 0));
-                      return (unitPrice * item.quantity).toLocaleString('en-IN');
-                    })()}
+                    ₹{(unitPrice * item.quantity).toLocaleString('en-IN')}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

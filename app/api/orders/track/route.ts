@@ -226,6 +226,10 @@ export async function GET(req: NextRequest) {
               : undefined,
             items: (order.items || []).map((it: any) => ({
               id: it.id || it.product?.id,
+              parentProductId: it.parentProductId || it.product?.parentProductId,
+              variantId: it.variantId || it.product?.variantId,
+              variantName: it.variantName || it.product?.variantName,
+              sku: it.sku || it.product?.sku,
               name: it.name || it.product?.name,
               quantity: it.quantity || 1,
               category: it.category || it.product?.category,

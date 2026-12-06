@@ -45,9 +45,6 @@ export const metadata: Metadata = {
       },
     ],
   },
-  alternates: {
-    canonical: '/',
-  },
   keywords: [
     'Marine Creatures',
     'Bringing Ocean at your Doorstep',

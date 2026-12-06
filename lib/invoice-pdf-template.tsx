@@ -259,12 +259,13 @@ const styles = StyleSheet.create({
     marginTop:  1,
   },
 
-  colNo:    { width: '6%',  textAlign: 'center' },
-  colDesc:  { width: '46%' },
-  colHsn:   { width: '12%', textAlign: 'center' },
-  colQty:   { width: '8%',  textAlign: 'center' },
-  colRate:  { width: '14%', textAlign: 'right' },
-  colAmt:   { width: '14%', textAlign: 'right' },
+  colNo:      { width: '5%',  textAlign: 'center' },
+  colDesc:    { width: '34%' },
+  colVariant: { width: '16%' },
+  colSku:     { width: '13%', textAlign: 'center' },
+  colQty:     { width: '7%',  textAlign: 'center' },
+  colRate:    { width: '12%', textAlign: 'right' },
+  colAmt:     { width: '13%', textAlign: 'right' },
 
   // ── Settlement Summary ─────────────────────────────────────────────────────
   summarySection: {
@@ -601,12 +602,26 @@ export interface ExecutiveInvoiceOrderData {
   orderNotes?: string;
   items: Array<{
     id?: string;
+    parentProductId?: string;
+    variantId?: string;
+    variantName?: string;
+    sku?: string;
     name: string;
     price: number;
     quantity: number;
     category?: string;
     categoryLabel?: string;
-    product?: { name: string; price: number; quantity?: number; categoryLabel?: string };
+    product?: {
+      id?: string;
+      parentProductId?: string;
+      variantId?: string;
+      variantName?: string;
+      sku?: string;
+      name: string;
+      price: number;
+      quantity?: number;
+      categoryLabel?: string;
+    };
     priceOnRequest?: boolean;
     agreedUnitPrice?: number;
     pricingStatus?: string;
@@ -678,19 +693,30 @@ export function InvoicePDFDocument({ order }: { order: ExecutiveInvoiceOrderData
     if (item.product) {
       const pPrice = agreedPrice ?? (typeof item.product.price === 'number' && item.product.price > 0 ? item.product.price : (item.price || 0));
       return {
-        name:          item.product.name,
-        price:         pPrice,
-        quantity:      item.quantity || 1,
-        categoryLabel: item.product.categoryLabel || '',
-        warranty:      item.warranty || (item.product as any)?.warranty,
+        id:              item.id || item.product.id,
+        parentProductId: item.parentProductId || item.product.parentProductId,
+        variantId:       item.variantId || item.product.variantId,
+        variantName:     item.variantName || item.product.variantName,
+        sku:             item.sku || item.product.sku,
+        product:         item.product,
+        name:            item.product.name || item.name,
+        price:           pPrice,
+        quantity:        item.quantity || 1,
+        categoryLabel:   item.product.categoryLabel || '',
+        warranty:        item.warranty || (item.product as any)?.warranty,
       };
     }
     return {
-      name:          item.name,
-      price:         agreedPrice ?? (item.price || 0),
-      quantity:      item.quantity || 1,
-      categoryLabel: item.categoryLabel || item.category || '',
-      warranty:      item.warranty,
+      id:              item.id,
+      parentProductId: item.parentProductId,
+      variantId:       item.variantId,
+      variantName:     item.variantName,
+      sku:             item.sku,
+      name:            item.name,
+      price:           agreedPrice ?? (item.price || 0),
+      quantity:        item.quantity || 1,
+      categoryLabel:   item.categoryLabel || item.category || '',
+      warranty:        item.warranty,
     };
   });
 
@@ -827,46 +853,67 @@ export function InvoicePDFDocument({ order }: { order: ExecutiveInvoiceOrderData
           {/* Table Header */}
           <View style={styles.tableHeader}>
             <Text style={[styles.tableHeaderCell, styles.colNo]}>No.</Text>
-            <Text style={[styles.tableHeaderCell, styles.colDesc]}>Product Description</Text>
-            <Text style={[styles.tableHeaderCell, styles.colHsn]}>HSN/SAC</Text>
+            <Text style={[styles.tableHeaderCell, styles.colDesc]}>Product</Text>
+            <Text style={[styles.tableHeaderCell, styles.colVariant]}>Variant</Text>
+            <Text style={[styles.tableHeaderCell, styles.colSku]}>SKU</Text>
             <Text style={[styles.tableHeaderCell, styles.colQty]}>Qty</Text>
             <Text style={[styles.tableHeaderCell, styles.colRate]}>Unit Price</Text>
-            <Text style={[styles.tableHeaderCell, styles.colAmt]}>Amount</Text>
+            <Text style={[styles.tableHeaderCell, styles.colAmt]}>Total</Text>
           </View>
 
           {/* Table Rows */}
-          {items.map((item, idx) => (
-            <View
-              key={idx}
-              style={[styles.tableRow, idx % 2 === 1 ? styles.tableRowAlt : {}]}
-              wrap={false}
-            >
-              <Text style={[styles.tableCell, styles.colNo, { color: C.muted }]}>{idx + 1}</Text>
-              <View style={styles.colDesc}>
-                <Text style={[styles.tableCell, styles.tableCellBold]}>{item.name}</Text>
-                {item.categoryLabel ? (
-                  <Text style={styles.tableCellSub}>{item.categoryLabel}</Text>
-                ) : null}
-                {item.warranty?.hasWarranty ? (
-                  <Text style={[styles.tableCellSub, { color: C.ocean }]}>
-                    Warranty: {item.warranty.durationValue} {item.warranty.durationUnit} ({item.warranty.provider === 'manufacturer' ? 'Manufacturer' : 'Seller'})
+          {items.map((item, idx) => {
+            const rawName = item.name || item.product?.name || 'Marine Specimen';
+            const explicitVariant = item.variantName || item.product?.variantName;
+            const splitParts = rawName.includes(' — ') ? rawName.split(' — ') : null;
+            const displayProductName =
+              explicitVariant && rawName.endsWith(` — ${explicitVariant}`)
+                ? rawName.slice(0, rawName.length - ` — ${explicitVariant}`.length)
+                : splitParts
+                  ? splitParts[0]
+                  : rawName;
+            const displayVariant =
+              explicitVariant || (splitParts && splitParts.length > 1 ? splitParts.slice(1).join(' — ') : 'Standard');
+            const displaySku = item.sku || item.product?.sku || item.variantId || item.id || '—';
+
+            return (
+              <View
+                key={idx}
+                style={[styles.tableRow, idx % 2 === 1 ? styles.tableRowAlt : {}]}
+                wrap={false}
+              >
+                <Text style={[styles.tableCell, styles.colNo, { color: C.muted }]}>{idx + 1}</Text>
+                <View style={styles.colDesc}>
+                  <Text style={[styles.tableCell, styles.tableCellBold]}>{displayProductName}</Text>
+                  <Text style={styles.tableCellSub}>
+                    {item.categoryLabel ? `${item.categoryLabel} • ` : ''}HSN: 0301
                   </Text>
-                ) : (
-                  <Text style={[styles.tableCellSub, { color: C.muted }]}>
-                    Warranty: No Warranty
-                  </Text>
-                )}
+                  {item.warranty?.hasWarranty ? (
+                    <Text style={[styles.tableCellSub, { color: C.ocean }]}>
+                      Warranty: {item.warranty.durationValue} {item.warranty.durationUnit} ({item.warranty.provider === 'manufacturer' ? 'Manufacturer' : 'Seller'})
+                    </Text>
+                  ) : (
+                    <Text style={[styles.tableCellSub, { color: C.muted }]}>
+                      Warranty: No Warranty
+                    </Text>
+                  )}
+                </View>
+                <Text style={[styles.tableCell, styles.colVariant, { color: C.ink }]}>
+                  {displayVariant}
+                </Text>
+                <Text style={[styles.tableCell, styles.colSku, { color: C.muted, fontSize: 6.8 }]}>
+                  {displaySku}
+                </Text>
+                <Text style={[styles.tableCell, styles.tableCellBold, styles.colQty]}>{item.quantity}</Text>
+                <Text style={[styles.tableCell, styles.colRate]}>
+                  {'\u20B9'}{item.price.toLocaleString('en-IN')}
+                </Text>
+                <Text style={[styles.tableCell, styles.tableCellBold, styles.colAmt]}>
+                  {'\u20B9'}{(item.price * item.quantity).toLocaleString('en-IN')}
+                </Text>
               </View>
-              <Text style={[styles.tableCell, styles.colHsn, { color: C.muted }]}>0301</Text>
-              <Text style={[styles.tableCell, styles.tableCellBold, styles.colQty]}>{item.quantity}</Text>
-              <Text style={[styles.tableCell, styles.colRate]}>
-                {'\u20B9'}{item.price.toLocaleString('en-IN')}
-              </Text>
-              <Text style={[styles.tableCell, styles.tableCellBold, styles.colAmt]}>
-                {'\u20B9'}{(item.price * item.quantity).toLocaleString('en-IN')}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </View>
 
         {/* ── F. Payment Summary & Amount in Words ──────────────────────── */}

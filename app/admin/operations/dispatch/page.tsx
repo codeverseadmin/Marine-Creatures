@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function DispatchAdminRoute() {
-  return <AdminPage initialTab="operations" initialSubtab="dispatch" />;
+  return <AdminView initialTab="operations" initialSubtab="dispatch" />;
 }

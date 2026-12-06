@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function OrdersAdminRoute() {
-  return <AdminPage initialTab="sales" initialSubtab="orders" />;
+  return <AdminView initialTab="sales" initialSubtab="orders" />;
 }

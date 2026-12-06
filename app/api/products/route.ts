@@ -6,6 +6,7 @@ import { PRODUCTS } from '@/lib/data/products';
 import { requirePermission, recordAuditLog } from '@/lib/rbac/guard';
 import { getClientIp } from '@/lib/rate-limit';
 import { resolveAuthoritativeProduct } from '@/lib/services/product-resolution';
+import { prepareCatalogVariantMutation } from '@/lib/services/variant-inventory';
 
 export async function GET() {
   try {
@@ -57,17 +58,28 @@ export async function GET() {
       }
 
       const publicVariants = Array.isArray(p.variants)
-        ? p.variants.map((v: any) => {
-            if (v.warranty) {
-              const { internalNotes: _vInternalNotes, ...restVWarranty } = v.warranty;
-              return { ...v, warranty: restVWarranty };
-            }
-            return v;
-          })
+        ? p.variants
+            .filter((v: { isActive?: boolean }) => v.isActive !== false)
+            .map((v: Record<string, unknown> & { priceOnRequest?: boolean; priceType?: string; warranty?: Record<string, unknown> }) => {
+              const nextV: Record<string, unknown> = {
+                ...v,
+                isActive: true,
+                priceType: v.priceType || (v.priceOnRequest ? 'por' : 'standard'),
+              };
+              if (v.warranty && typeof v.warranty === 'object') {
+                const { internalNotes: _vInternalNotes, ...restVWarranty } = v.warranty;
+                nextV.warranty = restVWarranty;
+              }
+              return nextV;
+            })
         : p.variants;
 
       return {
         ...rest,
+        hasVariants:
+          typeof p.hasVariants === 'boolean'
+            ? p.hasVariants
+            : Array.isArray(p.variants) && p.variants.length > 0,
         itemType: (p.category === 'marine-life' || p.itemType === 'live') ? 'live' : 'dry',
         warranty: publicWarranty,
         variants: publicVariants,
@@ -97,14 +109,39 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
     const body = await req.json();
 
-    if (!body.id || !body.name || !body.price || !body.category) {
+    if (!body.id || !body.name || !body.category) {
       return NextResponse.json(
-        { success: false, error: 'Missing required product fields (id, name, price, category)' },
+        { success: false, error: 'Missing required product fields (id, name, category)' },
         { status: 400 }
       );
     }
 
-    const newProduct = await ProductModel.create(body);
+    const variantPrep = await prepareCatalogVariantMutation({
+      mode: 'create',
+      incoming: body,
+    });
+    if (!variantPrep.ok) {
+      return NextResponse.json(
+        { success: false, error: variantPrep.error },
+        { status: variantPrep.status }
+      );
+    }
+
+    const usesVariants = Boolean(variantPrep.patch.hasVariants);
+    if (!usesVariants && !body.priceOnRequest && (body.price === undefined || isNaN(Number(body.price)))) {
+      return NextResponse.json(
+        { success: false, error: 'Missing required product price' },
+        { status: 400 }
+      );
+    }
+
+    const normalizedId = String(body.id).trim().toLowerCase();
+    const newProduct = await ProductModel.create({
+      ...body,
+      ...variantPrep.patch,
+      id: normalizedId,
+      price: usesVariants ? variantPrep.patch.price : body.priceOnRequest ? 0 : Number(body.price),
+    });
 
     await recordAuditLog({
       action: 'PRODUCT_CREATED',
@@ -144,6 +181,20 @@ export async function PUT(req: NextRequest) {
     const resolvedId = existing.id;
     delete (updates as any)._id;
     delete (updates as any).id;
+
+    const variantPrep = await prepareCatalogVariantMutation({
+      mode: 'update',
+      productId: resolvedId,
+      incoming: updates,
+      existing: existing as any,
+    });
+    if (!variantPrep.ok) {
+      return NextResponse.json(
+        { success: false, error: variantPrep.error },
+        { status: variantPrep.status }
+      );
+    }
+    Object.assign(updates, variantPrep.patch);
 
     const updated = await ProductModel.findOneAndUpdate({ id: resolvedId }, updates, {
       new: true,
@@ -200,7 +251,7 @@ export async function DELETE(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true, message: `Product ${existing.id} removed` });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
   }
 }

@@ -1,5 +1,14 @@
 import { SITE_CONFIG } from '@/lib/config';
 import { Product } from '@/lib/data/products';
+import {
+  getActiveVariants,
+  getVariantPrice,
+  hasProductVariants,
+  isProductAvailable,
+  isVariantPor,
+  isVariantPurchasable,
+  resolveVariantImage,
+} from '@/lib/variants';
 
 /**
  * Generates schema.org/Product structured data compliant with Google guidelines.
@@ -11,8 +20,11 @@ export function generateProductJsonLd(
   variantId?: string,
   relatedUrls?: string[]
 ) {
+  const activeVariants = getActiveVariants(product);
   const selectedVariant = variantId
-    ? product.variants?.find((v) => v.id.toLowerCase() === variantId.toLowerCase())
+    ? activeVariants.find(
+        (v) => v.id.toLowerCase() === variantId.toLowerCase() || (v.sku && v.sku.toLowerCase() === variantId.toLowerCase())
+      )
     : undefined;
 
   const productName = selectedVariant
@@ -21,11 +33,15 @@ export function generateProductJsonLd(
 
   const productDescription = product.description || product.shortDesc;
 
-  // Build absolute image URLs
-  const imageUrls = (product.images && product.images.length > 0
-    ? product.images
-    : ['/og-image.jpg']
-  ).map((img) => (img.startsWith('http') ? img : `${SITE_CONFIG.url}${img}`));
+  // Build absolute image URLs (prepend selected variant image when specified)
+  const rawImages = [...(product.images || [])];
+  const variantImg = selectedVariant ? resolveVariantImage(product, selectedVariant) : undefined;
+  if (variantImg && !rawImages.includes(variantImg)) {
+    rawImages.unshift(variantImg);
+  }
+  const imageUrls = (rawImages.length > 0 ? rawImages : ['/og-image.jpg']).map((img) =>
+    img.startsWith('http') ? img : `${SITE_CONFIG.url}${img}`
+  );
 
   // Structured properties from product specifications
   const additionalProperties = product.specifications
@@ -47,7 +63,116 @@ export function generateProductJsonLd(
     });
   }
 
-  const jsonLd: Record<string, any> = {
+  let offersNode: Record<string, any>;
+  if (selectedVariant) {
+    const por = isVariantPor(product, selectedVariant);
+    offersNode = {
+      '@type': 'Offer',
+      url: canonicalUrl,
+      priceCurrency: 'INR',
+      ...(por
+        ? {
+            priceSpecification: {
+              '@type': 'PriceSpecification',
+              priceCurrency: 'INR',
+              description: 'Price on Request via Direct Marine Concierge Quotation',
+            },
+          }
+        : {
+            price: getVariantPrice(product, selectedVariant),
+          }),
+      availability: isVariantPurchasable(product, selectedVariant)
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: {
+        '@type': 'Organization',
+        name: SITE_CONFIG.name,
+        url: SITE_CONFIG.url,
+      },
+    };
+  } else if (hasProductVariants(product) && activeVariants.length > 0) {
+    const standardActive = activeVariants.filter(
+      (v) => !isVariantPor(product, v) && getVariantPrice(product, v) > 0
+    );
+    const parentAvail = isProductAvailable(product)
+      ? 'https://schema.org/InStock'
+      : 'https://schema.org/OutOfStock';
+
+    if (standardActive.length > 1) {
+      const prices = standardActive.map((v) => getVariantPrice(product, v));
+      offersNode = {
+        '@type': 'AggregateOffer',
+        url: canonicalUrl,
+        priceCurrency: 'INR',
+        lowPrice: Math.min(...prices),
+        highPrice: Math.max(...prices),
+        offerCount: standardActive.length,
+        availability: parentAvail,
+      };
+    } else if (standardActive.length === 1) {
+      offersNode = {
+        '@type': 'Offer',
+        url: canonicalUrl,
+        priceCurrency: 'INR',
+        price: getVariantPrice(product, standardActive[0]),
+        availability: parentAvail,
+        itemCondition: 'https://schema.org/NewCondition',
+        seller: {
+          '@type': 'Organization',
+          name: SITE_CONFIG.name,
+          url: SITE_CONFIG.url,
+        },
+      };
+    } else {
+      offersNode = {
+        '@type': 'Offer',
+        url: canonicalUrl,
+        priceCurrency: 'INR',
+        priceSpecification: {
+          '@type': 'PriceSpecification',
+          priceCurrency: 'INR',
+          description: 'Price on Request via Direct Marine Concierge Quotation',
+        },
+        availability: parentAvail,
+        itemCondition: 'https://schema.org/NewCondition',
+        seller: {
+          '@type': 'Organization',
+          name: SITE_CONFIG.name,
+          url: SITE_CONFIG.url,
+        },
+      };
+    }
+  } else {
+    const isPor = Boolean(product.priceOnRequest) || !(product.price > 0);
+    offersNode = {
+      '@type': 'Offer',
+      url: canonicalUrl,
+      priceCurrency: 'INR',
+      ...(isPor
+        ? {
+            priceSpecification: {
+              '@type': 'PriceSpecification',
+              priceCurrency: 'INR',
+              description: 'Price on Request via Direct Marine Concierge Quotation',
+            },
+          }
+        : {
+            price: product.price,
+          }),
+      availability: isProductAvailable(product)
+        ? 'https://schema.org/InStock'
+        : 'https://schema.org/OutOfStock',
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: {
+        '@type': 'Organization',
+        name: SITE_CONFIG.name,
+        url: SITE_CONFIG.url,
+      },
+    };
+  }
+
+  const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: productName,
@@ -59,32 +184,10 @@ export function generateProductJsonLd(
       '@type': 'Brand',
       name: product.brand || SITE_CONFIG.name,
     },
-    sku: selectedVariant ? `${product.id}-${selectedVariant.id}` : product.id,
-    offers: {
-      '@type': 'Offer',
-      url: canonicalUrl,
-      priceCurrency: 'INR',
-      ...(product.priceOnRequest
-        ? {
-            priceSpecification: {
-              '@type': 'PriceSpecification',
-              priceCurrency: 'INR',
-              description: 'Price on Request via Direct Marine Concierge Quotation',
-            },
-          }
-        : {
-            price: selectedVariant?.price !== undefined ? selectedVariant.price : product.price,
-          }),
-      availability: product.inStock
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
-      seller: {
-        '@type': 'Organization',
-        name: SITE_CONFIG.name,
-        url: SITE_CONFIG.url,
-      },
-    },
+    sku: selectedVariant
+      ? selectedVariant.sku || `${product.id}-${selectedVariant.id}`
+      : product.sku || product.id,
+    offers: offersNode,
   };
 
   if (additionalProperties.length > 0) {
@@ -155,7 +258,7 @@ export function generateServiceJsonLd(service: {
     ? service.url
     : `${SITE_CONFIG.url}${service.url}`;
 
-  const jsonLd: Record<string, any> = {
+  const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Service',
     name: service.name,

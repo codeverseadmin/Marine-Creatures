@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Product, isLiveProduct } from '@/lib/data/products';
 import { useCart } from '@/lib/context/CartContext';
 import { useWishlist } from '@/lib/context/WishlistContext';
+import { getMarketplacePriceSummary, hasProductVariants, isProductAvailable } from '@/lib/variants';
 
 interface ProductCardProps {
   product: Product;
@@ -17,20 +18,22 @@ export function ProductCard({ product }: ProductCardProps) {
   const [imageLoaded, setImageLoaded] = React.useState(false);
   const isWished = isInWishlist(product.id);
   const isLive = isLiveProduct(product);
-  const isOutOfStock = !product.inStock || product.stockCount <= 0;
+  const isMultiVariant = hasProductVariants(product);
+  const priceSummary = React.useMemo(() => getMarketplacePriceSummary(product), [product]);
+  const isOutOfStock = !isProductAvailable(product);
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isOutOfStock) return;
+    if (isOutOfStock || isMultiVariant) return;
     // Commerce fires first — animation is an enhancement layer (CTO rule)
     addToCart(product, 1, e);
     setAdded(true);
     setTimeout(() => setAdded(false), 1200);
   };
 
-  const hasPrice = product.price > 0 && !product.priceOnRequest;
-  const inquiryPriceText = hasPrice ? ` (₹${product.price.toLocaleString('en-IN')})` : ' (Price on Request)';
+  const hasPrice = priceSummary.kind !== 'por' && priceSummary.kind !== 'unavailable' && priceSummary.minPrice > 0;
+  const inquiryPriceText = hasPrice ? ` (${priceSummary.label})` : ' (Price on Request)';
   const waitlistUrl = `https://wa.me/919330436603?text=${encodeURIComponent(
     `Hello Suraj, I am interested in ${product.name}${inquiryPriceText}. Please share current availability and pricing for Marine Creatures!`
   )}`;
@@ -206,37 +209,42 @@ export function ProductCard({ product }: ProductCardProps) {
           <div className="flex items-baseline justify-between gap-2">
             {/* 4. PRICE */}
             <div className="flex items-baseline gap-2">
-              {hasPrice ? (
-                <>
-                  {product.variants && product.variants.length > 0 && product.variants.some((v) => v.price !== undefined) ? (
-                    <div className="flex flex-col">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">From</span>
-                        <span className="text-base sm:text-lg font-bold text-[var(--color-text)]">
-                          ₹{Math.min(...product.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-cyan-400 font-medium">
-                        {product.variants.length} models (up to ₹{Math.max(...product.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')})
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      <span className="text-base sm:text-lg font-bold text-[var(--color-text)]">
-                        ₹{product.price.toLocaleString('en-IN')}
-                      </span>
-                      {(product.compareAtPrice || product.originalPrice) && (product.compareAtPrice || product.originalPrice)! > product.price && (
-                        <span className="text-xs text-[var(--color-muted)] line-through">
-                          ₹{(product.compareAtPrice || product.originalPrice)!.toLocaleString('en-IN')}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </>
-              ) : (
+              {priceSummary.kind === 'unavailable' ? (
+                <span className="text-xs sm:text-sm font-semibold text-slate-400">
+                  Unavailable
+                </span>
+              ) : priceSummary.kind === 'por' ? (
                 <span className="text-sm sm:text-base font-semibold text-[var(--color-accent)] tracking-wide">
                   Price on Request
                 </span>
+              ) : isMultiVariant ? (
+                <div className="flex flex-col">
+                  <div className="flex items-baseline gap-1.5">
+                    {priceSummary.kind !== 'fixed' && (
+                      <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                        {priceSummary.kind === 'range' || priceSummary.kind === 'starting_por' ? '' : 'From'}
+                      </span>
+                    )}
+                    <span className="text-base sm:text-lg font-bold text-[var(--color-text)]">
+                      {priceSummary.label}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-cyan-400 font-medium">
+                    {priceSummary.purchasableVariantCount} of {priceSummary.activeVariantCount} options in stock
+                    {priceSummary.hasAnyPor ? ' • Incl. POR' : ''}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <span className="text-base sm:text-lg font-bold text-[var(--color-text)]">
+                    ₹{product.price.toLocaleString('en-IN')}
+                  </span>
+                  {(product.compareAtPrice || product.originalPrice) && (product.compareAtPrice || product.originalPrice)! > product.price && (
+                    <span className="text-xs text-[var(--color-muted)] line-through">
+                      ₹{(product.compareAtPrice || product.originalPrice)!.toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </>
               )}
             </div>
 
@@ -274,6 +282,16 @@ export function ProductCard({ product }: ProductCardProps) {
                 </svg>
                 <span>Notify on WhatsApp</span>
               </a>
+            ) : isMultiVariant ? (
+              <Link
+                href={`/marketplace/${product.id}`}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full h-10 px-4 rounded-xl bg-[var(--color-accent)]/15 hover:bg-[var(--color-accent)] text-[var(--color-accent)] hover:text-[var(--color-primary)] border border-[var(--color-accent)]/40 text-xs font-bold tracking-wider uppercase transition-all duration-200 flex items-center justify-center gap-2 shadow-sm active:scale-95"
+                aria-label={`Select variant option for ${product.name}`}
+              >
+                <span>Select Option</span>
+                <span aria-hidden="true">→</span>
+              </Link>
             ) : (
               <button
                 onClick={handleAdd}

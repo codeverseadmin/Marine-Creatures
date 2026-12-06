@@ -274,7 +274,7 @@ export default function MarineAquariumSetupGuidePage() {
             </li>
             <li className="flex items-start gap-2.5">
               <span className="text-cyan-400 font-bold">✓</span>
-              <span><strong>Full-Spectrum Marine LED Lighting:</strong> Coral zooxanthellae require focused PAR in the 420–460nm blue spectrum. See our <Link href="/marketplace/lighting" className="text-cyan-400 underline hover:text-cyan-300">NemoLight Extreme Reef LED Systems</Link>.</span>
+              <span><strong>Full-Spectrum Marine LED Lighting:</strong> Photosynthetic zooxanthellae require focused PAR in the 420–460nm blue spectrum. See our <Link href="/marketplace/lighting" className="text-cyan-400 underline hover:text-cyan-300">NemoLight Extreme Reef LED Systems</Link>.</span>
             </li>
           </ul>
         </section>

@@ -88,7 +88,7 @@ const INSTALLATION_FAQS = [
   {
     question: 'How long does the marine nitrogen cycling process take before introducing fish?',
     answer:
-      'Biological nitrogen cycling typically takes 10 to 14 days under our bio-augmentation protocol. We inoculate the tank with live nitrifying bacteria strains and monitor ammonia (NH3) and nitrite (NO2) until both reach 0.0 ppm, ensuring safe conditions before any delicate marine species or corals are introduced.',
+      'Biological nitrogen cycling typically takes 10 to 14 days under our bio-augmentation protocol. We inoculate the tank with live nitrifying bacteria strains and monitor ammonia (NH3) and nitrite (NO2) until both reach 0.0 ppm, ensuring safe conditions before any delicate marine species or reef organisms are introduced.',
   },
   {
     question: 'What preparations should customers complete before installation day?',
@@ -96,7 +96,7 @@ const INSTALLATION_FAQS = [
       'Before our white-glove installation crew arrives, ensure that the chosen installation site has verified structural floor load capacity (often exceeding 1,000 kg per cubic meter of water), two dedicated 15A/16A grounded electrical power points on a separate circuit breaker, clear transit corridors from entry to the placement zone, and access to a clean freshwater inlet for reverse osmosis filtration.',
   },
   {
-    question: 'How are marine fish and corals quarantined before introduction?',
+    question: 'How are marine fish and reef specimens quarantined before introduction?',
     answer:
       'All living marine specimens are acclimated and monitored in our specialized aquaculture quarantine facility in Kolkata for a minimum of 14 to 21 days. We verify active feeding, prophylactic pathogen screening, and optimal osmotic adaptation before VIP client delivery and drip acclimation.',
   },

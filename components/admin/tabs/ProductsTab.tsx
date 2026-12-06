@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCatalog } from '@/lib/context/CatalogContext';
 import { Product } from '@/lib/data/products';
 import { ProductFormModal } from '../modals/ProductFormModal';
+import { getMarketplacePriceSummary, hasProductVariants } from '@/lib/variants';
 
 interface ProductsTabProps {
   passcode: string;
@@ -156,8 +157,9 @@ export function ProductsTab({ passcode, showToast, createTrigger }: ProductsTabP
       reviewsCount: productForm.reviewsCount ? Number(productForm.reviewsCount) : (existing?.reviewsCount || 0),
       badge: productForm.badge ?? existing?.badge,
       inStock: productForm.inStock ?? existing?.inStock ?? true,
-      stockCount: Number(productForm.stockCount) ?? existing?.stockCount ?? 0,
-      variants: productForm.variants || existing?.variants,
+      stockCount: Number(productForm.stockCount) || existing?.stockCount || 0,
+      hasVariants: Boolean(productForm.hasVariants),
+      variants: productForm.hasVariants === false ? [] : (productForm.variants ?? existing?.variants),
       images: Array.isArray(productForm.images) && productForm.images.length > 0 && productForm.images[0].trim() !== ''
         ? productForm.images
         : (existing?.images || ['https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1000&q=85']),
@@ -374,18 +376,18 @@ export function ProductsTab({ passcode, showToast, createTrigger }: ProductsTabP
                         </span>
                       </td>
                       <td className="py-3 px-3">
-                        {p.variants && p.variants.length > 0 && p.variants.some((v) => v.price !== undefined) ? (
+                        {hasProductVariants(p) ? (
                           <div>
                             <span className="font-bold text-cyan-400 text-sm">
-                              ₹{Math.min(...p.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')} – ₹{Math.max(...p.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')}
+                              {getMarketplacePriceSummary(p).label}
                             </span>
                             <span className="text-[10px] text-slate-400 block font-medium">
-                              {p.variants.length} variant models
+                              {p.variants?.length || 0} variant models
                             </span>
                             <div className="flex flex-wrap gap-1 mt-1 max-w-[240px]">
-                              {p.variants.map((v) => (
+                              {(p.variants || []).map((v) => (
                                 <span key={v.id} className="text-[9px] px-1.5 py-0.5 rounded bg-slate-850 text-slate-300 font-mono border border-slate-700/60">
-                                  {v.id.toUpperCase()}: ₹{(v.price ?? p.price).toLocaleString('en-IN')}
+                                  {(v.sku || v.id).toUpperCase()}: {v.priceType === 'por' || v.priceOnRequest ? 'POR' : `₹${(v.price ?? p.price).toLocaleString('en-IN')}`}
                                 </span>
                               ))}
                             </div>
@@ -393,9 +395,9 @@ export function ProductsTab({ passcode, showToast, createTrigger }: ProductsTabP
                         ) : (
                           <>
                             <span className="font-bold text-cyan-400 text-sm">
-                              ₹{p.price.toLocaleString('en-IN')}
+                              {p.priceOnRequest ? 'Price on Request' : `₹${p.price.toLocaleString('en-IN')}`}
                             </span>
-                            {p.originalPrice && (
+                            {p.originalPrice && !p.priceOnRequest && (
                               <span className="text-[10px] text-slate-500 line-through block">
                                 ₹{p.originalPrice.toLocaleString('en-IN')}
                               </span>
@@ -522,21 +524,21 @@ export function ProductsTab({ passcode, showToast, createTrigger }: ProductsTabP
                     )}
 
                     <div className="mt-2">
-                      {p.variants && p.variants.length > 0 && p.variants.some((v) => v.price !== undefined) ? (
+                      {hasProductVariants(p) ? (
                         <div>
                           <div className="text-base sm:text-lg font-extrabold text-cyan-400">
-                            ₹{Math.min(...p.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')} – ₹{Math.max(...p.variants.filter((v) => v.price !== undefined).map((v) => v.price!)).toLocaleString('en-IN')}
+                            {getMarketplacePriceSummary(p).label}
                           </div>
                           <span className="text-[10px] text-slate-400 font-medium">
-                            {p.variants.length} variant models configured
+                            {p.variants?.length || 0} variant models configured
                           </span>
                         </div>
                       ) : (
                         <div className="flex items-baseline gap-2.5">
                           <span className="text-lg sm:text-xl font-extrabold text-cyan-400">
-                            ₹{p.price.toLocaleString('en-IN')}
+                            {p.priceOnRequest ? 'Price on Request' : `₹${p.price.toLocaleString('en-IN')}`}
                           </span>
-                          {p.originalPrice && (
+                          {p.originalPrice && !p.priceOnRequest && (
                             <span className="text-xs text-slate-500 line-through">
                               ₹{p.originalPrice.toLocaleString('en-IN')}
                             </span>

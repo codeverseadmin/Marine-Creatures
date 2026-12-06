@@ -49,7 +49,7 @@ const ARTICLE_FAQS = [
   {
     question: 'Why does marine aquarium installation cost more than freshwater?',
     answer:
-      'Marine systems require Schedule 80 corrosion-resistant plumbing, precision DC needle-wheel protein skimmers, high-output coral photosynthetic lighting, zero-TDS reverse osmosis hydration, specialized synthetic sea salt with trace element stability, and prolonged 14-day nitrogen cycle conditioning.',
+      'Marine systems require Schedule 80 corrosion-resistant plumbing, precision DC needle-wheel protein skimmers, high-output photosynthetic reef lighting, zero-TDS reverse osmosis hydration, specialized synthetic sea salt with trace element stability, and prolonged 14-day nitrogen cycle conditioning.',
   },
   {
     question: 'Is OptiWhite glass or monolithic acrylic better for custom aquariums?',
@@ -164,7 +164,7 @@ export default function AquariumInstallationCostFactorsPage() {
               <span className="text-xl font-mono text-cyan-400 font-light block mb-2">Driver 01</span>
               <h3 className="font-display text-lg text-white mb-2">Viewing Vessel &amp; Glass Grade</h3>
               <p className="font-body text-xs text-[--color-muted] leading-relaxed">
-                Standard green soda-lime glass distorts marine coral fluorescence. We utilize ultra-clear OptiWhite™ low-iron glass with diamond-beveled edges or monolithic acrylic, ensuring 99.2% optical transmission.
+                Standard green soda-lime glass distorts marine reef fluorescence. We utilize ultra-clear OptiWhite™ low-iron glass with diamond-beveled edges or monolithic acrylic, ensuring 99.2% optical transmission.
               </p>
             </div>
             <div className="p-6 rounded-2xl border border-white/10 bg-[rgba(5,15,22,0.6)]">
@@ -183,7 +183,7 @@ export default function AquariumInstallationCostFactorsPage() {
             </div>
             <div className="p-6 rounded-2xl border border-white/10 bg-[rgba(5,15,22,0.6)]">
               <span className="text-xl font-mono text-cyan-400 font-light block mb-2">Driver 04</span>
-              <h3 className="font-display text-lg text-white mb-2">Quarantined Livestock &amp; Corals</h3>
+              <h3 className="font-display text-lg text-white mb-2">Quarantined Livestock &amp; Reef Life</h3>
               <p className="font-body text-xs text-[--color-muted] leading-relaxed">
                 All living marine animals undergo a rigorous 14–21 day prophylactic quarantine and conditioning cycle at our Kolkata aquaculture facility to guarantee disease-free handover.
               </p>

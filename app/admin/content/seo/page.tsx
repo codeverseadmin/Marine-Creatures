@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function ContentSeoAdminRoute() {
-  return <AdminPage initialTab="content" initialSubtab="seo" />;
+  return <AdminView initialTab="content" initialSubtab="seo" />;
 }

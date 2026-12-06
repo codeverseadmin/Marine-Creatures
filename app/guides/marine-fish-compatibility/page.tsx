@@ -49,7 +49,7 @@ const ARTICLE_FAQS = [
   {
     question: 'What makes a marine fish reef-safe vs non-reef-safe?',
     answer:
-      'Reef-safe fish (e.g. Clownfish, Tangs, Blennies, Fairy Wrasses, Cardinalfish) graze on benthic algae or zooplankton without consuming coral polyps, decorative shrimp, or tridacna clams. Non-reef-safe fish (e.g. Large Angelfish, Triggerfish, Pufferfish, Butterflyfish) consume fleshy LPS corals or prey upon invertebrates.',
+      'Reef-safe fish (e.g. Clownfish, Tangs, Blennies, Fairy Wrasses, Cardinalfish) graze on benthic algae or zooplankton without consuming symbiotic polyps, decorative shrimp, or tridacna clams. Non-reef-safe fish (e.g. Large Angelfish, Triggerfish, Pufferfish, Butterflyfish) consume fleshy LPS polyps or prey upon invertebrates.',
   },
   {
     question: 'Why can multiple Tangs fight in an aquarium and how is it prevented?',
@@ -212,7 +212,7 @@ export default function MarineFishCompatibilityGuidePage() {
                   <td className="p-3 sm:p-4 font-semibold text-white">Flame Angel (Centropyge)</td>
                   <td className="p-3 sm:p-4 text-amber-400">Reef-Safe with Caution</td>
                   <td className="p-3 sm:p-4">Semi-Aggressive</td>
-                  <td className="p-3 sm:p-4">May nip fleshy LPS corals if underfed</td>
+                  <td className="p-3 sm:p-4">May nip fleshy LPS polyps if underfed</td>
                 </tr>
                 <tr>
                   <td className="p-3 sm:p-4 font-semibold text-white">Fairy Wrasse (Cirrhilabrus)</td>

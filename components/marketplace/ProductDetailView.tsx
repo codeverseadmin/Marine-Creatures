@@ -3,6 +3,14 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { Product, ProductMedia, isLiveProduct } from '@/lib/data/products';
+import {
+  getActiveVariants,
+  getVariantPrice,
+  getVariantStockInfo,
+  hasProductVariants,
+  isVariantPor,
+  isVariantPurchasable,
+} from '@/lib/variants';
 import { useCart } from '@/lib/context/CartContext';
 import { useWishlist } from '@/lib/context/WishlistContext';
 import { useCatalog } from '@/lib/context/CatalogContext';
@@ -33,54 +41,107 @@ export function ProductDetailView({
   const isLive = isLiveProduct(product);
 
   // Selected variant state
-  const [selectedVariant, setSelectedVariant] = useState<string>(initialVariantId || product.variants?.[0]?.id || '');
-  const selectedVariantObj = product.variants?.find((v) => v.id.toLowerCase() === selectedVariant.toLowerCase());
-  const activePrice = selectedVariantObj?.price !== undefined ? selectedVariantObj.price : product.price;
+  const isMultiVariant = hasProductVariants(product);
+  const activeVariantsList = React.useMemo(() => getActiveVariants(product), [product]);
+  const initialMatchingVariant = React.useMemo(() => {
+    if (!isMultiVariant || activeVariantsList.length === 0) return '';
+    if (initialVariantId) {
+      const requested = activeVariantsList.find(
+        (v) => v.id.toLowerCase() === initialVariantId.toLowerCase() || (v.sku && v.sku.toLowerCase() === initialVariantId.toLowerCase())
+      );
+      if (requested && isVariantPurchasable(product, requested)) {
+        return requested.id;
+      }
+      if (requested) return requested.id;
+    }
+    const firstPurchasable = activeVariantsList.find((v) => isVariantPurchasable(product, v));
+    return firstPurchasable ? firstPurchasable.id : '';
+  }, [isMultiVariant, activeVariantsList, initialVariantId, product]);
 
-  // Unified Media List (Photos + Videos)
+  const [selectedVariant, setSelectedVariant] = useState<string>(initialMatchingVariant);
+  const selectedVariantObj = activeVariantsList.find((v) => v.id.toLowerCase() === selectedVariant.toLowerCase());
+  const activeIsPor = isMultiVariant
+    ? (selectedVariantObj ? isVariantPor(product, selectedVariantObj) : Boolean(product.priceOnRequest))
+    : Boolean(product.priceOnRequest);
+  const activePrice = selectedVariantObj
+    ? getVariantPrice(product, selectedVariantObj)
+    : product.price;
+  const activeVariantStock = selectedVariantObj
+    ? getVariantStockInfo(product, selectedVariantObj)
+    : getVariantStockInfo(product, undefined);
+  const activeVariantPurchasable = isMultiVariant
+    ? Boolean(selectedVariantObj && isVariantPurchasable(product, selectedVariantObj))
+    : activeVariantStock.inStock;
+  const activeVariantSku = selectedVariantObj?.sku || product.sku;
+
+  // Unified Media List (Photos + Videos), prioritizing selected variant's custom image when set
   const mediaItems: ProductMedia[] = React.useMemo(() => {
-    const list: ProductMedia[] = [];
+    const baseList: ProductMedia[] = [];
     if (product.media && product.media.length > 0) {
-      return product.media;
-    }
-    // Fallback: build from images and videos arrays
-    if (product.images && product.images.length > 0) {
-      product.images.forEach((img, i) => {
-        if (img) {
-          list.push({
-            id: `img-${i}`,
-            type: 'image',
-            url: img,
-            title: `${product.name} — Photo ${i + 1}`,
-          });
-        }
-      });
-    }
-    if (product.videos && product.videos.length > 0) {
-      product.videos.forEach((vid, i) => {
-        list.push({
-          id: `vid-${i}`,
-          type: 'video',
-          url: vid,
-          title: `Live Quarantine Specimen Video`,
+      baseList.push(...product.media);
+    } else {
+      if (product.images && product.images.length > 0) {
+        product.images.forEach((img, i) => {
+          if (img) {
+            baseList.push({
+              id: `img-${i}`,
+              type: 'image',
+              url: img,
+              title: `${product.name} — Photo ${i + 1}`,
+            });
+          }
         });
-      });
+      }
+      if (product.videos && product.videos.length > 0) {
+        product.videos.forEach((vid, i) => {
+          baseList.push({
+            id: `vid-${i}`,
+            type: 'video',
+            url: vid,
+            title: `Live Quarantine Specimen Video`,
+          });
+        });
+      }
     }
-    if (list.length === 0) {
-      list.push({
+
+    const variantCustomImg = selectedVariantObj?.image ? selectedVariantObj.image.trim() : '';
+    if (variantCustomImg) {
+      const filtered = baseList.filter((m) => m.url !== variantCustomImg);
+      filtered.unshift({
+        id: `variant-img-${selectedVariantObj!.id}`,
+        type: 'image',
+        url: variantCustomImg,
+        title: `${product.name} — ${selectedVariantObj!.name}`,
+      });
+      return filtered;
+    }
+
+    if (baseList.length === 0) {
+      baseList.push({
         id: 'placeholder',
         type: 'image',
         url: '',
         title: `${product.name} — Specification Card`,
       });
     }
-    return list;
-  }, [product]);
+    return baseList;
+  }, [product, selectedVariantObj]);
 
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
   const currentMedia = mediaItems[activeMediaIndex] || mediaItems[0];
 
   const [quantity, setQuantity] = useState(1);
+
+  const handleSelectVariant = (nextVariantId: string) => {
+    setSelectedVariant(nextVariantId);
+    const nextVariantObj = activeVariantsList.find(
+      (v) => v.id.toLowerCase() === nextVariantId.toLowerCase(),
+    );
+    if (nextVariantObj?.image) {
+      setActiveMediaIndex(0);
+    }
+    setQuantity(1);
+  };
 
   // Dynamically compute tabs based on what data this specific product actually possesses
   const availableTabs = useMemo(() => {
@@ -100,13 +161,9 @@ export function ProductDetailView({
   }, [product]);
 
   const [activeTab, setActiveTab] = useState<string>(availableTabs[0]?.id || 'specs');
-
-  // Keep active tab valid if product changes
-  useEffect(() => {
-    if (!availableTabs.some((t) => t.id === activeTab)) {
-      setActiveTab(availableTabs[0]?.id || 'specs');
-    }
-  }, [availableTabs, activeTab]);
+  const resolvedActiveTab = availableTabs.some((t) => t.id === activeTab)
+    ? activeTab
+    : availableTabs[0]?.id || 'specs';
 
   const [added, setAdded] = useState(false);
   const [pincode, setPincode] = useState('');
@@ -160,17 +217,13 @@ export function ProductDetailView({
   };
 
   const handleAddToCart = (e: React.MouseEvent) => {
-    const variantObj = product.variants?.find((v) => v.id.toLowerCase() === selectedVariant.toLowerCase());
-    const itemToAdd: Product = variantObj
-      ? {
-          ...product,
-          id: `${product.id}__${variantObj.id}`,
-          name: `${product.name} — ${variantObj.name}`,
-          price: variantObj.price !== undefined ? variantObj.price : product.price,
-          warranty: variantObj.warranty && variantObj.warranty.enabled !== undefined ? variantObj.warranty : product.warranty,
-        }
-      : product;
-    addToCart(itemToAdd, quantity, e);
+    if (isMultiVariant) {
+      if (!selectedVariantObj || !activeVariantPurchasable) return;
+      addToCart(product, quantity, e, selectedVariantObj);
+    } else {
+      if (!activeVariantPurchasable) return;
+      addToCart(product, quantity, e);
+    }
     setAdded(true);
     setTimeout(() => {
       setAdded(false);
@@ -180,9 +233,12 @@ export function ProductDetailView({
 
   const handleWhatsAppInquiry = () => {
     const locInfo = pincode ? ` (Delivery Pincode: ${pincode})` : '';
-    const variantObj = product.variants?.find((v) => v.id === selectedVariant);
-    const variantText = variantObj ? ` [Variant: ${variantObj.name}]` : '';
-    const hasPrice = activePrice > 0 && !product.priceOnRequest;
+    const variantText = selectedVariantObj
+      ? ` [Variant: ${selectedVariantObj.name}${selectedVariantObj.sku ? ` • SKU: ${selectedVariantObj.sku}` : ''}]`
+      : activeVariantSku
+        ? ` [SKU: ${activeVariantSku}]`
+        : '';
+    const hasPrice = !activeIsPor && activePrice > 0;
     const priceText = hasPrice ? ` (₹${activePrice.toLocaleString('en-IN')})` : ' (Price on Request)';
     const message = `Hi Marine Creatures! I would like to inquire about the ${product.name}${variantText}${priceText}${locInfo}.\n\nCan you confirm delivery timing and live availability for my location?`;
     const encoded = encodeURIComponent(message);
@@ -409,12 +465,12 @@ export function ProductDetailView({
                 {product.name}
               </h1>
               <div className="flex flex-wrap items-baseline gap-3 sm:gap-4 pt-1">
-                {activePrice > 0 && !product.priceOnRequest ? (
+                {!activeIsPor && activePrice > 0 ? (
                   <>
                     <span className="font-display text-2xl sm:text-4xl text-white font-light">
                       ₹{activePrice.toLocaleString('en-IN')}
                     </span>
-                    {(product.compareAtPrice || product.originalPrice) && (product.compareAtPrice || product.originalPrice)! > activePrice && (
+                    {!isMultiVariant && (product.compareAtPrice || product.originalPrice) && (product.compareAtPrice || product.originalPrice)! > activePrice && (
                       <span className="text-xs sm:text-base text-slate-500 line-through">
                         ₹{(product.compareAtPrice || product.originalPrice)!.toLocaleString('en-IN')}
                       </span>
@@ -430,18 +486,25 @@ export function ProductDetailView({
                     </span>
                   </div>
                 )}
-                {product.isQuarantined ? (
+                {product.isQuarantined && activeVariantPurchasable ? (
                   <span className="px-3 py-1 rounded-full text-[11px] sm:text-xs bg-cyan-500/10 text-cyan-300 font-medium border border-cyan-500/25 flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
                     Quarantined Specimen
                   </span>
-                ) : product.inStock && product.stockCount > 0 ? (
+                ) : activeVariantPurchasable ? (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs bg-emerald-500/10 text-emerald-400 font-medium border border-emerald-500/20">
-                    Available for Dispatch
+                    {activeVariantStock.tracked
+                      ? `In Stock (${activeVariantStock.stock} available)`
+                      : 'Available for Dispatch'}
                   </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs bg-rose-500/10 text-rose-400 font-medium border border-rose-500/20">
-                    Currently Out of Stock
+                    {isMultiVariant && !selectedVariantObj ? 'Unavailable Option' : 'Currently Out of Stock'}
+                  </span>
+                )}
+                {activeVariantSku && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white/5 text-slate-300 border border-white/10">
+                    SKU: {activeVariantSku}
                   </span>
                 )}
               </div>
@@ -502,41 +565,53 @@ export function ProductDetailView({
               )}
 
               {/* Available Variants Selector */}
-              {product.variants && product.variants.length > 0 && (
+              {isMultiVariant && activeVariantsList.length > 0 && (
                 <div className="space-y-2 pt-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-300 block">
-                      Available Models &amp; Variants:
+                      Select Option / Variant:
                     </span>
                     {selectedVariantObj && (
                       <span className="text-[11px] text-cyan-400 font-mono font-medium">
-                        Selected: {selectedVariantObj.id.toUpperCase()}
+                        {selectedVariantObj.name}
+                        {selectedVariantObj.sku ? ` • SKU: ${selectedVariantObj.sku}` : ''}
                       </span>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2.5">
-                    {product.variants.map((v) => {
+                    {activeVariantsList.map((v) => {
                       const isSelected = selectedVariant.toLowerCase() === v.id.toLowerCase();
+                      const vAvailable = isVariantPurchasable(product, v);
+                      const vPor = isVariantPor(product, v);
+                      const vPrice = getVariantPrice(product, v);
                       return (
                         <button
                           key={v.id}
                           type="button"
-                          onClick={() => setSelectedVariant(v.id)}
+                          onClick={() => handleSelectVariant(v.id)}
+                          aria-pressed={isSelected}
                           className={`px-3.5 py-2.5 rounded-xl text-xs font-medium border transition-all flex items-center gap-2 cursor-pointer ${
                             isSelected
-                              ? 'bg-[var(--color-accent)]/20 border-[var(--color-accent)] text-white shadow-[0_0_14px_rgba(0,184,217,0.3)] ring-1 ring-[var(--color-accent)] font-semibold'
-                              : 'bg-white/[0.03] border-white/10 text-slate-300 hover:border-white/30 hover:text-white'
+                              ? vAvailable
+                                ? 'bg-[var(--color-accent)]/20 border-[var(--color-accent)] text-white shadow-[0_0_14px_rgba(0,184,217,0.3)] ring-1 ring-[var(--color-accent)] font-semibold'
+                                : 'bg-rose-500/15 border-rose-400/60 text-rose-200 ring-1 ring-rose-400/50'
+                              : vAvailable
+                                ? 'bg-white/[0.03] border-white/10 text-slate-300 hover:border-white/30 hover:text-white'
+                                : 'bg-white/[0.01] border-white/5 text-slate-500 opacity-65 hover:opacity-90'
                           }`}
                         >
                           {isSelected && (
-                            <svg className="w-3.5 h-3.5 text-cyan-400 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                            <svg className={`w-3.5 h-3.5 shrink-0 ${vAvailable ? 'text-cyan-400' : 'text-rose-400'}`} fill="currentColor" viewBox="0 0 20 20">
                               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                             </svg>
                           )}
-                          <span>{v.name}</span>
-                          {v.price !== undefined && (
-                            <span className={`text-[11px] font-bold ${isSelected ? 'text-cyan-300' : 'text-slate-400'}`}>
-                              — ₹{v.price.toLocaleString('en-IN')}
+                          <span className={!vAvailable ? 'line-through' : ''}>{v.name}</span>
+                          <span className={`text-[11px] font-bold ${isSelected ? 'text-cyan-300' : 'text-slate-400'}`}>
+                            — {vPor ? 'POR' : `₹${vPrice.toLocaleString('en-IN')}`}
+                          </span>
+                          {!vAvailable && (
+                            <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                              Out of Stock
                             </span>
                           )}
                         </button>
@@ -707,7 +782,7 @@ export function ProductDetailView({
             {/* Quantity and Add to Bag */}
             <div className="space-y-3.5 pt-1">
               <div className="flex items-center gap-3 sm:gap-4">
-                {product.inStock && product.stockCount > 0 ? (
+                {activeVariantPurchasable && (!isMultiVariant || selectedVariantObj) ? (
                   <>
                     <div className="flex items-center border border-[rgba(255,255,255,0.15)] bg-[rgba(255,255,255,0.03)] rounded-xl h-12 sm:h-14 px-2">
                       <button
@@ -721,7 +796,13 @@ export function ProductDetailView({
                         {quantity}
                       </span>
                       <button
-                        onClick={() => setQuantity(Math.min(product.stockCount, quantity + 1))}
+                        onClick={() =>
+                          setQuantity(
+                            activeVariantStock.tracked
+                              ? Math.min(Math.max(1, activeVariantStock.stock), quantity + 1)
+                              : quantity + 1
+                          )
+                        }
                         className="w-8 sm:w-10 h-10 flex items-center justify-center text-base text-[--color-muted] hover:text-white transition-colors"
                         aria-label="Increase quantity"
                       >
@@ -744,7 +825,7 @@ export function ProductDetailView({
                           </svg>
                           <span>ADDED TO BAG</span>
                         </>
-                      ) : product.priceOnRequest || product.price === 0 ? (
+                      ) : activeIsPor || activePrice === 0 ? (
                         'ADD TO BAG — PRICE ON REQUEST'
                       ) : (
                         `ADD TO BAG — ₹${(activePrice * quantity).toLocaleString('en-IN')}`
@@ -754,7 +835,7 @@ export function ProductDetailView({
                 ) : (
                   <a
                     href={`https://wa.me/919330436603?text=${encodeURIComponent(
-                      `Hello Suraj, I am interested in ${product.name}${selectedVariantObj ? ` (${selectedVariantObj.name})` : ''}${activePrice > 0 && !product.priceOnRequest ? ` (₹${activePrice.toLocaleString('en-IN')})` : ' (Price on Request)'}. Please notify me when it is back in stock at Marine Creatures!`
+                      `Hello Suraj, I am interested in ${product.name}${selectedVariantObj ? ` (${selectedVariantObj.name})` : ''}${!activeIsPor && activePrice > 0 ? ` (₹${activePrice.toLocaleString('en-IN')})` : ' (Price on Request)'}. Please notify me when it is back in stock at Marine Creatures!`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -833,7 +914,7 @@ export function ProductDetailView({
           {/* Tab Navigation */}
           <div className="flex gap-2 sm:gap-4 border-b border-[rgba(255,255,255,0.08)] overflow-x-auto scrollbar-none touch-momentum pb-px">
             {availableTabs.map((tab) => {
-              const isActive = activeTab === tab.id;
+              const isActive = resolvedActiveTab === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -879,7 +960,7 @@ export function ProductDetailView({
           {/* Tab Content Panels */}
           <div className="py-8 sm:py-10">
             {/* 1. Livestock Overview & Tank Fit */}
-            {activeTab === 'overview' && product.careGuide && (
+            {resolvedActiveTab === 'overview' && product.careGuide && (
               <div className="space-y-8 animate-fade-in">
                 {/* Visual Suitability Grid */}
                 <div>
@@ -1000,7 +1081,7 @@ export function ProductDetailView({
             )}
 
             {/* 2. Setup & In-Box (for Equipment & Tech) */}
-            {activeTab === 'setup' && product.installationGuide && (
+            {resolvedActiveTab === 'setup' && product.installationGuide && (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 animate-fade-in">
                 {/* Setup Steps */}
                 <div className="p-6 sm:p-8 rounded-3xl border border-[rgba(255,255,255,0.08)] bg-[rgba(7,21,28,0.7)] backdrop-blur-xl space-y-4">
@@ -1051,7 +1132,7 @@ export function ProductDetailView({
             )}
 
             {/* 3. Specifications Tab */}
-            {activeTab === 'specs' && (
+            {resolvedActiveTab === 'specs' && (
               <div className="max-w-3xl rounded-3xl border border-[rgba(255,255,255,0.08)] bg-[rgba(7,21,28,0.7)] backdrop-blur-xl p-6 sm:p-8 animate-fade-in space-y-4">
                 <h3 className="text-base text-white font-medium mb-4 flex items-center gap-2">
                   <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -1083,7 +1164,7 @@ export function ProductDetailView({
             )}
 
             {/* 4. Live Transit & Guarantee Tab */}
-            {activeTab === 'shipping' && (
+            {resolvedActiveTab === 'shipping' && (
               <div className="max-w-4xl space-y-6 animate-fade-in">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   <div className="p-6 rounded-3xl border border-[rgba(255,255,255,0.08)] bg-[rgba(7,21,28,0.7)] backdrop-blur-xl space-y-3">
@@ -1170,7 +1251,7 @@ export function ProductDetailView({
             )}
 
             {/* 5. Acclimation Guide Tab */}
-            {activeTab === 'acclimation' && product.careGuide?.acclimationSteps && (
+            {resolvedActiveTab === 'acclimation' && product.careGuide?.acclimationSteps && (
               <div className="max-w-3xl space-y-6 animate-fade-in">
                 <div className="p-6 sm:p-8 rounded-3xl border border-[rgba(255,255,255,0.08)] bg-[rgba(7,21,28,0.7)] backdrop-blur-xl space-y-5">
                   <div className="flex items-center justify-between border-b border-white/[0.06] pb-4">
@@ -1241,10 +1322,12 @@ export function ProductDetailView({
          ========================================================================= */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[rgba(3,10,16,0.96)] border-t border-[rgba(255,255,255,0.12)] backdrop-blur-2xl p-3.5 pb-safe shadow-[0_-10px_25px_rgba(0,0,0,0.7)] flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <span className="text-[11px] text-[--color-muted] truncate block">{product.name}</span>
+          <span className="text-[11px] text-[--color-muted] truncate block">
+            {selectedVariantObj ? `${product.name} — ${selectedVariantObj.name}` : product.name}
+          </span>
           <span className="font-display text-lg text-white font-light leading-none">
-            {product.price > 0 && !product.priceOnRequest
-              ? `₹${product.price.toLocaleString('en-IN')}`
+            {!activeIsPor && activePrice > 0
+              ? `₹${activePrice.toLocaleString('en-IN')}`
               : 'Price on Request'}
           </span>
         </div>
@@ -1259,13 +1342,16 @@ export function ProductDetailView({
           </button>
           <button
             onClick={handleAddToCart}
-            className={`h-11 px-5 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all shadow-lg active:scale-95 ${
+            disabled={!activeVariantPurchasable || (isMultiVariant && !selectedVariantObj)}
+            className={`h-11 px-5 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all shadow-lg active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed ${
               added
                 ? 'bg-emerald-500 text-white'
-                : 'bg-[--color-accent] text-[--color-primary]'
+                : activeVariantPurchasable
+                  ? 'bg-[--color-accent] text-[--color-primary]'
+                  : 'bg-slate-800 text-slate-400'
             }`}
           >
-            {added ? 'ADDED ✓' : '+ BAG'}
+            {added ? 'ADDED ✓' : activeVariantPurchasable ? '+ BAG' : 'SOLD OUT'}
           </button>
         </div>
       </div>

@@ -101,11 +101,14 @@ export default function PorPriceSettlementModal({
         effectiveUnitPrice,
         lineTotal,
         variant:
+          (item as any).variantName ||
           (item as any).variant ||
+          (item.product as any)?.variantName ||
           (item.product as any)?.variant ||
           item.product?.variants?.[0]?.name ||
           (item as any).category ||
-          'Standard Specimen',
+          'Standard Item',
+        sku: (item as any).sku || item.product?.sku,
       };
     });
   }, [order, pricingInputs]);
@@ -217,8 +220,8 @@ export default function PorPriceSettlementModal({
       if (!res.success) {
         setGeneralError(res.error || 'Failed to save partial pricing.');
       }
-    } catch (err: any) {
-      setGeneralError(err.message || 'An unexpected error occurred while saving.');
+    } catch (err: unknown) {
+      setGeneralError(err instanceof Error ? err.message : 'An unexpected error occurred while saving.');
     } finally {
       setIsSaving(false);
       setSaveMode(null);
@@ -266,8 +269,8 @@ export default function PorPriceSettlementModal({
       } else {
         setGeneralError(res.error || 'Failed to finalize pricing and generate invoice.');
       }
-    } catch (err: any) {
-      setGeneralError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setGeneralError(err instanceof Error ? err.message : 'An unexpected error occurred.');
     } finally {
       setIsSaving(false);
       setSaveMode(null);
@@ -361,9 +364,10 @@ export default function PorPriceSettlementModal({
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-sans">
                 {lineItemCalculations.map((line) => {
-                  const { item, key, itemName, originalPrice, isPor, lineTotal, variant, isConfirmed } = line;
+                  const { item, key, itemName, originalPrice, isPor, lineTotal, variant, sku, isConfirmed } = line;
                   const err = validationErrors[key];
-                  const imgUrl = (item as any).image || item.product?.images?.[0] || '/images/products/placeholder.jpg';
+                  const itemWithMedia = item as typeof item & { image?: string };
+                  const imgUrl = itemWithMedia.image || item.product?.images?.[0] || '/images/products/placeholder.jpg';
 
                   return (
                     <tr
@@ -393,7 +397,7 @@ export default function PorPriceSettlementModal({
                               {itemName}
                             </span>
                             <span className="text-[10px] text-slate-400 font-mono block">
-                              ID: {key}
+                              ID: {key}{sku ? ` • SKU: ${sku}` : ''}
                             </span>
                           </div>
                         </div>

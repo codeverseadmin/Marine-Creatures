@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function MediaAdminRoute() {
-  return <AdminPage initialTab="catalog" initialSubtab="media" />;
+  return <AdminView initialTab="catalog" initialSubtab="media" />;
 }

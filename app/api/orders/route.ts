@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { connectToDatabase } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
@@ -10,6 +11,15 @@ import { recordAuditLog } from '@/lib/audit';
 import { generateInvoiceToken } from '@/lib/invoice-token';
 import { getClientIp, checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 import { validateAndCalculateCoupon, recordCouponRedemption } from '@/lib/services/promotion-engine';
+import {
+  getVariantPrice,
+  getVariantStockInfo,
+  hasProductVariants,
+  isVariantPor,
+  parseCompositeCartItemId,
+  resolveVariantImage,
+} from '@/lib/variants';
+import { reserveOrderStock, restoreOrderStock, type StockReservationEntry } from '@/lib/services/variant-inventory';
 
 export const dynamic = 'force-dynamic';
 
@@ -215,6 +225,12 @@ export async function POST(req: NextRequest) {
     // Resolves every item strictly from the server-side catalogue.
     // Completely ignores client-supplied unit prices, subtotals, and totals.
     const validatedItems: any[] = [];
+    const stockRequests: Array<{
+      product: any;
+      variant?: any;
+      quantity: number;
+      isDbBacked: boolean;
+    }> = [];
     for (const rawItem of body.items) {
       const rawItemId = String(rawItem?.id || '').trim();
       if (!rawItemId) {
@@ -225,18 +241,39 @@ export async function POST(req: NextRequest) {
       }
 
       // Parse variant if present in ID (e.g. "product-id__variant-id") or passed as property
-      let baseProductId = rawItemId;
-      let variantId = typeof rawItem.variantId === 'string' ? rawItem.variantId.trim() : undefined;
-      if (rawItemId.includes('__')) {
-        const parts = rawItemId.split('__');
-        baseProductId = parts[0];
-        variantId = parts[1];
+      const parsedId = parseCompositeCartItemId(rawItemId);
+      const explicitParentId =
+        typeof rawItem.parentProductId === 'string' && rawItem.parentProductId.trim()
+          ? rawItem.parentProductId.trim()
+          : undefined;
+      const explicitVariantId =
+        typeof rawItem.variantId === 'string' && rawItem.variantId.trim()
+          ? rawItem.variantId.trim()
+          : undefined;
+
+      // Prevent cross-parent substitution or mismatched composite IDs
+      if (explicitParentId && explicitParentId.toLowerCase() !== parsedId.parentId.toLowerCase()) {
+        return NextResponse.json(
+          { success: false, error: 'Mismatched product identifier in order item payload.' },
+          { status: 400 }
+        );
+      }
+      if (parsedId.variantId && explicitVariantId && explicitVariantId.toLowerCase() !== parsedId.variantId.toLowerCase()) {
+        return NextResponse.json(
+          { success: false, error: 'Mismatched variant identifier in order item payload.' },
+          { status: 400 }
+        );
       }
 
+      const baseProductId = explicitParentId || parsedId.parentId;
+      const variantId = explicitVariantId || parsedId.variantId;
+
       // Authoritative lookup: MongoDB first, fallback to static PRODUCTS
+      let isDbBacked = true;
       let product: any = await ProductModel.findOne({ id: baseProductId.toLowerCase() }).lean();
       if (!product) {
-        product = PRODUCTS.find((p) => p.id === baseProductId.toLowerCase());
+        product = PRODUCTS.find((p) => p.id.toLowerCase() === baseProductId.toLowerCase());
+        isDbBacked = false;
       }
 
       if (!product) {
@@ -246,9 +283,9 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (product.inStock === false || product.availabilityStatus === 'OUT OF STOCK') {
+      if (product.isArchived) {
         return NextResponse.json(
-          { success: false, error: `Product '${product.name}' is currently unavailable.` },
+          { success: false, error: `Product '${product.name}' is archived and no longer available.` },
           { status: 400 }
         );
       }
@@ -266,17 +303,22 @@ export async function POST(req: NextRequest) {
       }
       const quantity = rawQuantity;
 
-      // Variant resolution
+      // Variant resolution & availability validation
       let authoritativeUnitPrice = product.price;
       let authoritativeItemName = product.name;
       let resolvedItemId = product.id;
+      let resolvedSku: string | undefined = (product as any).sku;
+      let resolvedVariantId: string | undefined = undefined;
+      let resolvedVariantName: string | undefined = undefined;
+      let resolvedImage: string | undefined = product.images?.[0];
       let matchedVariant: any = undefined;
+      let itemPriceOnRequest = Boolean(product.priceOnRequest);
 
       if (variantId) {
         matchedVariant = product.variants?.find(
           (v: any) =>
-            v.id.toLowerCase() === variantId!.toLowerCase() ||
-            (v.sku && v.sku.toLowerCase() === variantId!.toLowerCase())
+            v.id?.toLowerCase() === variantId.toLowerCase() ||
+            (v.sku && v.sku.toLowerCase() === variantId.toLowerCase())
         );
 
         if (!matchedVariant) {
@@ -289,44 +331,69 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (matchedVariant.inStock === false) {
+        if (matchedVariant.isActive === false) {
           return NextResponse.json(
             {
               success: false,
-              error: `Variant '${matchedVariant.name}' of '${product.name}' is currently unavailable.`,
+              error: `Variant '${matchedVariant.name}' of '${product.name}' is inactive and unavailable for purchase.`,
             },
             { status: 400 }
           );
         }
 
-        if (matchedVariant.price !== undefined) {
-          authoritativeUnitPrice = matchedVariant.price;
-        } else if (product.variants && product.variants.some((v: any) => v.price !== undefined)) {
+        const variantStockInfo = getVariantStockInfo(product, matchedVariant);
+        if (matchedVariant.inStock === false || !variantStockInfo.inStock || (variantStockInfo.tracked && variantStockInfo.stock < quantity)) {
           return NextResponse.json(
-            { success: false, error: `Variant '${matchedVariant.name}' of '${product.name}' is missing authoritative pricing.` },
-            { status: 400 }
+            {
+              success: false,
+              error:
+                variantStockInfo.tracked && variantStockInfo.stock > 0
+                  ? `Only ${variantStockInfo.stock} unit(s) remaining for ${product.name} — ${matchedVariant.name}.`
+                  : `Variant '${matchedVariant.name}' of '${product.name}' is currently out of stock.`,
+            },
+            { status: 409 }
           );
-        } else {
-          authoritativeUnitPrice = product.price;
         }
 
+        itemPriceOnRequest = isVariantPor(product, matchedVariant);
+        authoritativeUnitPrice = getVariantPrice(product, matchedVariant);
         authoritativeItemName = `${product.name} — ${matchedVariant.name}`;
         resolvedItemId = `${product.id}__${matchedVariant.id}`;
-      } else if (
-        product.variants &&
-        product.variants.length > 0 &&
-        (product.price === 0 || product.variants.some((v: any) => v.price !== undefined)) &&
-        !product.priceOnRequest
-      ) {
-        // Multi-variant product with variant-specific pricing requires variant selection — NEVER silently fall back!
-        return NextResponse.json(
-          { success: false, error: `Please select a specific variant for '${product.name}'.` },
-          { status: 400 }
-        );
+        resolvedSku = matchedVariant.sku || (product as any).sku;
+        resolvedVariantId = matchedVariant.id;
+        resolvedVariantName = matchedVariant.name;
+        resolvedImage = resolveVariantImage(product, matchedVariant) || product.images?.[0];
+      } else {
+        if (hasProductVariants(product)) {
+          // Multi-variant product requires explicit variant selection — NEVER silently fall back!
+          return NextResponse.json(
+            { success: false, error: `Please select a specific variant for '${product.name}'.` },
+            { status: 400 }
+          );
+        }
+
+        const singleStockInfo = getVariantStockInfo(product, undefined);
+        if (
+          product.inStock === false ||
+          product.availabilityStatus === 'OUT OF STOCK' ||
+          !singleStockInfo.inStock ||
+          (singleStockInfo.tracked && singleStockInfo.stock < quantity)
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                singleStockInfo.tracked && singleStockInfo.stock > 0
+                  ? `Only ${singleStockInfo.stock} unit(s) remaining for ${product.name}.`
+                  : `Product '${product.name}' is currently unavailable.`,
+            },
+            { status: 409 }
+          );
+        }
       }
 
       // Price on Request (POR) vs Standard Pricing
-      const isPor = Boolean(product.priceOnRequest || authoritativeUnitPrice === 0);
+      const isPor = itemPriceOnRequest || authoritativeUnitPrice === 0;
       let finalPrice = 0;
       let finalPricingStatus = 'STANDARD';
       let finalPriceOnRequest = false;
@@ -371,20 +438,28 @@ export async function POST(req: NextRequest) {
 
       validatedItems.push({
         id: resolvedItemId,
+        parentProductId: product.id,
+        ...(resolvedVariantId ? { variantId: resolvedVariantId } : {}),
+        ...(resolvedVariantName ? { variantName: resolvedVariantName } : {}),
+        ...(resolvedSku ? { sku: resolvedSku } : {}),
         name: authoritativeItemName,
         price: finalPrice,
         quantity,
         image:
-          product.images && product.images.length > 0
-            ? product.images[0]
-            : typeof rawItem.image === 'string'
-            ? rawItem.image.slice(0, 1000)
-            : undefined,
+          resolvedImage ||
+          (typeof rawItem.image === 'string' ? rawItem.image.slice(0, 1000) : undefined),
         category: product.category,
         priceOnRequest: finalPriceOnRequest,
         agreedUnitPrice,
         pricingStatus: finalPricingStatus,
         warranty: warrantySnapshot,
+      });
+
+      stockRequests.push({
+        product,
+        variant: matchedVariant,
+        quantity,
+        isDbBacked,
       });
     }
 
@@ -533,39 +608,106 @@ export async function POST(req: NextRequest) {
       createdAt,
     };
 
-    // Create order using OrderModel.create — NEVER upsert or overwrite
-    // Safe retry on duplicate-key (E11000) collision (up to 3 insertion attempts)
+    // Atomic Stock Reservation & Order Creation:
+    // Uses multi-document MongoDB ACID transaction when connected to a Replica Set / Sharded cluster,
+    // and falls back cleanly to atomic conditional per-item increments + compensating rollback on standalone instances.
+    let stockReservations: StockReservationEntry[] = [];
     let createdOrderDoc: any = null;
-    let insertAttempts = 0;
-    while (!createdOrderDoc && insertAttempts < 3) {
-      insertAttempts++;
+
+    const topologyType = (
+      mongoose.connection as { client?: { topology?: { description?: { type?: string } } } }
+    )?.client?.topology?.description?.type;
+    const canUseReplicaTransaction =
+      typeof topologyType === 'string' && /ReplicaSet|Sharded/i.test(topologyType);
+
+    if (canUseReplicaTransaction) {
+      const session = await mongoose.startSession();
+      let txReservationError: { status: number; error: string } | null = null;
       try {
-        orderPayload.id = id;
-        if (!hasUnresolvedPorItems && !orderPayload.invoiceNumber) {
-          orderPayload.invoiceNumber = `INV-${id}`;
+        await session.withTransaction(async () => {
+          const txReservation = await reserveOrderStock(stockRequests, { session });
+          if (!txReservation.ok) {
+            txReservationError = { status: txReservation.status, error: txReservation.error };
+            throw new Error('__TX_RESERVATION_ABORT__');
+          }
+          orderPayload.id = id;
+          if (!hasUnresolvedPorItems && !orderPayload.invoiceNumber) {
+            orderPayload.invoiceNumber = `INV-${id}`;
+          }
+          const [doc] = await OrderModel.create([orderPayload], { session });
+          createdOrderDoc = doc;
+        });
+      } catch (err: unknown) {
+        const mongoErr = err as { code?: number; keyPattern?: Record<string, unknown>; message?: string };
+        if (mongoErr?.message === '__TX_RESERVATION_ABORT__') {
+          const errObj = txReservationError as { status: number; error: string } | null;
+          return NextResponse.json(
+            { success: false, error: errObj?.error || 'Insufficient stock for order items.' },
+            { status: errObj?.status || 409 },
+          );
         }
-        const [doc] = await OrderModel.create([orderPayload]);
-        createdOrderDoc = doc;
-      } catch (err: any) {
-        if (idempotencyKey && (err?.keyPattern?.idempotencyKey || err?.message?.includes('idempotencyKey'))) {
+        if (idempotencyKey && (mongoErr?.keyPattern?.idempotencyKey || mongoErr?.message?.includes('idempotencyKey'))) {
           await new Promise((resolve) => setTimeout(resolve, 200));
           const existing = await OrderModel.findOne({ idempotencyKey }).lean();
           if (existing) {
-            const responseData: any = { ...existing };
+            const responseData: Record<string, unknown> = { ...(existing as unknown as Record<string, unknown>) };
             delete responseData.invoiceTokenHash;
             return NextResponse.json({ success: true, data: responseData, idempotent: true }, { status: 200 });
           }
         }
-        if (err?.code === 11000 && !isAdmin && insertAttempts < 3) {
-          console.warn(`[OrderCreation] Duplicate key collision on ${id}, regenerating with fresh 128-bit entropy...`);
-          id = `MC-${Date.now()}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
-          continue;
-        }
         throw err;
+      } finally {
+        await session.endSession();
+      }
+    } else {
+      const reservationResult = await reserveOrderStock(stockRequests);
+      if (!reservationResult.ok) {
+        return NextResponse.json(
+          { success: false, error: reservationResult.error },
+          { status: reservationResult.status }
+        );
+      }
+      stockReservations = reservationResult.reservations;
+
+      // Create order using OrderModel.create — NEVER upsert or overwrite
+      // Safe retry on duplicate-key (E11000) collision (up to 3 insertion attempts)
+      let insertAttempts = 0;
+      while (!createdOrderDoc && insertAttempts < 3) {
+        insertAttempts++;
+        try {
+          orderPayload.id = id;
+          if (!hasUnresolvedPorItems && !orderPayload.invoiceNumber) {
+            orderPayload.invoiceNumber = `INV-${id}`;
+          }
+          const [doc] = await OrderModel.create([orderPayload]);
+          createdOrderDoc = doc;
+        } catch (err: any) {
+          if (idempotencyKey && (err?.keyPattern?.idempotencyKey || err?.message?.includes('idempotencyKey'))) {
+            await restoreOrderStock(stockReservations);
+            stockReservations = [];
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            const existing = await OrderModel.findOne({ idempotencyKey }).lean();
+            if (existing) {
+              const responseData: any = { ...existing };
+              delete responseData.invoiceTokenHash;
+              return NextResponse.json({ success: true, data: responseData, idempotent: true }, { status: 200 });
+            }
+          }
+          if (err?.code === 11000 && !isAdmin && insertAttempts < 3) {
+            console.warn(`[OrderCreation] Duplicate key collision on ${id}, regenerating with fresh 128-bit entropy...`);
+            id = `MC-${Date.now()}-${crypto.randomBytes(16).toString('hex').toUpperCase()}`;
+            continue;
+          }
+          await restoreOrderStock(stockReservations);
+          stockReservations = [];
+          throw err;
+        }
       }
     }
 
     if (!createdOrderDoc) {
+      await restoreOrderStock(stockReservations);
+      stockReservations = [];
       return NextResponse.json(
         { success: false, error: 'Failed to create order after collision retries. Please try again.' },
         { status: 409 }
@@ -586,8 +728,10 @@ export async function POST(req: NextRequest) {
       });
 
       if (!redemptionResult.success) {
-        // Rollback created order to strictly prevent limit bypass or orphaned discount
+        // Rollback created order and restore stock to strictly prevent limit bypass or leaked reservation
         await OrderModel.deleteOne({ id });
+        await restoreOrderStock(stockReservations);
+        stockReservations = [];
         return NextResponse.json(
           { success: false, error: redemptionResult.error || 'Coupon usage limit was reached during checkout.' },
           { status: 409 }
@@ -896,14 +1040,14 @@ export async function PATCH(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true, data: order }, { status: 200, headers: secureHeaders });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
   // Protected — strictly requires orders.delete permission
-  const { auth, errorResponse } = await requirePermission(req, 'orders.delete');
+  const { errorResponse } = await requirePermission(req, 'orders.delete');
   if (errorResponse) return errorResponse;
 
   try {
@@ -917,7 +1061,7 @@ export async function DELETE(req: NextRequest) {
 
     await OrderModel.deleteOne({ id });
     return NextResponse.json({ success: true, message: `Order ${id} permanently deleted` });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json({ success: false, error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
   }
 }

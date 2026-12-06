@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function SystemHealthAdminRoute() {
-  return <AdminPage initialTab="system" initialSubtab="health" />;
+  return <AdminView initialTab="system" initialSubtab="health" />;
 }

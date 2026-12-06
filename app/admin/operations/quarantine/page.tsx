@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function QuarantineAdminRoute() {
-  return <AdminPage initialTab="operations" initialSubtab="quarantine" />;
+  return <AdminView initialTab="operations" initialSubtab="quarantine" />;
 }

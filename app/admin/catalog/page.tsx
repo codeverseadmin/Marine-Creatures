@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function CatalogAdminRoute() {
-  return <AdminPage initialTab="catalog" />;
+  return <AdminView initialTab="catalog" />;
 }

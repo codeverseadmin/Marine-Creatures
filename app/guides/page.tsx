@@ -57,12 +57,12 @@ const GUIDES = [
   },
   {
     slug: 'reef-tank-lighting-par-guide',
-    title: 'Reef Tank Lighting & PAR Selection for Living Corals',
+    title: 'Reef Tank Lighting & PAR Selection for Living Reef Life',
     category: 'Equipment & Lighting',
     readTime: '7 min read',
     summary:
       'How to choose aquarium lighting: understanding Photosynthetic Active Radiation (PAR), 395nm UV, royal blue spectrum channels, and photoperiod timing.',
-    keyQuestion: 'What PAR and light spectrum do photosynthetic corals require for growth and vibrant fluorescence?',
+    keyQuestion: 'What PAR and light spectrum do photosynthetic reef life require for growth and vibrant fluorescence?',
   },
   {
     slug: 'marine-fish-compatibility',

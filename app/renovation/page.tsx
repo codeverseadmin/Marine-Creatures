@@ -148,9 +148,9 @@ const RENOVATION_FAQS = [
       'Marine Creatures restores troubled or clouded aquariums using an on-site, turnkey protocol starting from ₹15,000. We diagnose water chemistry imbalances, safely relocate livestock into mobile climate-controlled pods, remove glass scratches and nuisance algae, upgrade old hardware with silent DC variable-speed pumps, and reboot the nitrifying microbiome without replacing existing architectural cabinetry.',
   },
   {
-    question: 'What happens to my living corals and marine fish during tank renovation?',
+    question: 'What happens to my living reef organisms and marine fish during tank renovation?',
     answer:
-      'We execute a 100% Zero-Loss Livestock Relocation Protocol. Your existing fish, corals, and invertebrates are placed into temperature-regulated, aerated, and biologically conditioned staging pods on-site, ensuring zero osmotic or thermal shock throughout the entire restoration window.',
+      'We execute a 100% Zero-Loss Livestock Relocation Protocol. Your existing fish, reef specimens, and invertebrates are placed into temperature-regulated, aerated, and biologically conditioned staging pods on-site, ensuring zero osmotic or thermal shock throughout the entire restoration window.',
   },
   {
     question: 'Can scratched OptiWhite glass or acrylic viewing panels be restored?',
@@ -165,7 +165,7 @@ const RENOVATION_FAQS = [
   {
     question: 'Can older noisy equipment be retrofitted with modern silent DC components?',
     answer:
-      'Absolutely. We strip out vibrating AC pumps and leaking PVC joints, installing whisper-quiet DC variable-flow pumps operating under 28 decibels, high-efficiency protein skimmers, and app-controlled LED fixtures calibrated for optimal coral growth.',
+      'Absolutely. We strip out vibrating AC pumps and leaking PVC joints, installing whisper-quiet DC variable-flow pumps operating under 28 decibels, high-efficiency protein skimmers, and app-controlled LED fixtures calibrated for optimal reef organism growth.',
   },
 ];
 

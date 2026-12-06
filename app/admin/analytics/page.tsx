@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function AnalyticsAdminRoute() {
-  return <AdminPage initialTab="analytics" />;
+  return <AdminView initialTab="analytics" />;
 }

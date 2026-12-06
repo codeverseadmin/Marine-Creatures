@@ -1,7 +1,7 @@
 'use client';
 
-import AdminPage from '../page';
+import { AdminView } from '@/components/admin/AdminView';
 
 export default function WorldsAdminRoute() {
-  return <AdminPage initialTab="worlds" />;
+  return <AdminView initialTab="worlds" />;
 }

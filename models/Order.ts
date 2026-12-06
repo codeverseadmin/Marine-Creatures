@@ -23,6 +23,10 @@ export interface IOrderCouponSnapshot {
 
 export interface IOrderItem {
   id: string;
+  parentProductId?: string;
+  variantId?: string;
+  variantName?: string;
+  sku?: string;
   name: string;
   price: number;
   quantity: number;
@@ -124,6 +128,10 @@ const OrderCouponSchema = new Schema(
 const OrderItemSchema = new Schema<IOrderItem>(
   {
     id: { type: String, required: true },
+    parentProductId: { type: String },
+    variantId: { type: String },
+    variantName: { type: String },
+    sku: { type: String },
     name: { type: String, required: true },
     price: { type: Number, required: true },
     quantity: { type: Number, required: true, default: 1 },

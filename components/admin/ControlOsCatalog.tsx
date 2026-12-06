@@ -2,11 +2,19 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { Product, ProductMedia } from '@/lib/data/products';
+import { Product, ProductMedia, ProductVariant } from '@/lib/data/products';
 import { optimizeImageForUpload } from '@/lib/image-optimizer';
 import { uploadFileChunked } from '@/lib/services/chunked-upload';
 import { VideoTrimmerModal } from '@/components/admin/video/VideoTrimmerModal';
 import { TrimResult } from '@/lib/services/video-trimmer';
+import { VariantManagerSection } from '@/components/admin/variants/VariantManagerSection';
+import { CatalogInventoryPanel } from '@/components/admin/variants/CatalogInventoryPanel';
+import {
+  getEffectiveProductStock,
+  getMarketplacePriceSummary,
+  hasProductVariants,
+  validateProductVariantsPayload,
+} from '@/lib/variants';
 
 // Category taxonomy constants
 export const CATALOG_CATEGORIES = [
@@ -36,13 +44,15 @@ interface ControlOsCatalogProps {
 
 export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, initialSubtab }: ControlOsCatalogProps) {
   // ── Navigation & View State ────────────────────────────────────────────────
-  const [catalogView, setCatalogView] = useState<'products' | 'media'>(
-    initialSubtab === 'media' ? 'media' : 'products'
+  const [catalogView, setCatalogView] = useState<'products' | 'inventory' | 'media'>(
+    initialSubtab === 'media' ? 'media' : initialSubtab === 'inventory' ? 'inventory' : 'products'
   );
 
   useEffect(() => {
     if (initialSubtab === 'media') {
       setCatalogView('media');
+    } else if (initialSubtab === 'inventory') {
+      setCatalogView('inventory');
     } else if (initialSubtab === 'products') {
       setCatalogView('products');
     }
@@ -372,6 +382,8 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
       itemType: 'live',
       price: 0,
       priceOnRequest: false,
+      hasVariants: false,
+      variants: [],
       originalPrice: undefined,
       inStock: true,
       stockCount: 10,
@@ -428,6 +440,8 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
     setNewImageUrl('');
     setFormState({
       ...prod,
+      hasVariants: hasProductVariants(prod),
+      variants: Array.isArray(prod.variants) ? prod.variants.map((v) => ({ ...v })) : [],
       images: Array.isArray(prod.images) ? [...prod.images] : [],
       videos: Array.isArray(prod.videos) ? [...prod.videos] : [],
       media: Array.isArray(prod.media) ? [...prod.media] : [],
@@ -987,8 +1001,13 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
     const hasSlug = Boolean(effectiveSlug);
     const hasImages = Array.isArray(formState.images) && formState.images.length > 0;
     const hasFullDesc = Boolean((formState.description || '').trim());
-    const isPOR = Boolean(formState.priceOnRequest);
-    const validPrice = isPOR || (typeof formState.price === 'number' && formState.price > 0);
+    const hasVariants = hasProductVariants(formState);
+    const isPOR = hasVariants
+      ? getMarketplacePriceSummary(formState).kind === 'por'
+      : Boolean(formState.priceOnRequest);
+    const validPrice = hasVariants
+      ? Boolean(formState.variants && formState.variants.length > 0)
+      : isPOR || (typeof formState.price === 'number' && formState.price > 0);
 
     const checks = [
       { label: 'SEO Title (30–65 chars)', passed: title.length >= 30 && title.length <= 70 },
@@ -1032,8 +1051,17 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
       blockingErrors.push('Slug cannot begin or end with a hyphen.');
     }
 
-    // Blocking 3: Price Validity
-    if (!formState.priceOnRequest) {
+    // Blocking 3: Price / Variant Validity
+    if (hasProductVariants(formState)) {
+      const variantValidation = validateProductVariantsPayload({
+        hasVariants: true,
+        variants: formState.variants || [],
+        parentSku: formState.sku,
+      });
+      if (!variantValidation.ok) {
+        blockingErrors.push(variantValidation.error);
+      }
+    } else if (!formState.priceOnRequest) {
       if (typeof formState.price !== 'number' || formState.price < 0 || isNaN(formState.price)) {
         blockingErrors.push('Fixed-price items must have a valid non-negative numerical price.');
       }
@@ -1074,7 +1102,9 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
   // ── Save / Persist Product to MongoDB ──────────────────────────────────────
   const handleSaveProduct = async () => {
     if (!validationResults.isValid) {
-      setEditorError(`Please resolve ${validationResults.blockingErrors.length} blocking error(s) before saving.`);
+      setEditorError(
+        `Please resolve ${validationResults.blockingErrors.length} blocking error(s): ${validationResults.blockingErrors.join(' ')}`,
+      );
       return;
     }
 
@@ -1095,6 +1125,8 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
 
       const payload = {
         ...formState,
+        hasVariants: hasProductVariants(formState),
+        variants: hasProductVariants(formState) ? formState.variants || [] : [],
         canonicalId,
         id: canonicalId,
         _id: (editingProduct as any)?._id,
@@ -1229,8 +1261,8 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
         </div>
       </div>
 
-      {/* ── View Switcher: Catalog SKUs vs Media & Video Library ──────────── */}
-      <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3">
+      {/* ── View Switcher: Catalog SKUs vs Inventory vs Media & Video Library ─── */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
         <button
           type="button"
           onClick={() => setCatalogView('products')}
@@ -1253,6 +1285,30 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
 
         <button
           type="button"
+          onClick={() => setCatalogView('inventory')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all ${
+            catalogView === 'inventory'
+              ? 'bg-cyan-400 text-slate-950 font-bold shadow-md'
+              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+          }`}
+        >
+          <span>📦</span>
+          <span>Inventory &amp; Variant Stock</span>
+          {(metrics.lowStock > 0 || metrics.outOfStock > 0) && (
+            <span
+              className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                catalogView === 'inventory'
+                  ? 'bg-slate-950 text-amber-300 font-bold'
+                  : 'bg-amber-500/20 text-amber-300'
+              }`}
+            >
+              {metrics.lowStock + metrics.outOfStock} alerts
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => {
             setCatalogView('media');
             fetchMediaLibrary();
@@ -1264,7 +1320,7 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
           }`}
         >
           <span>🎬</span>
-          <span>Media & Video Library</span>
+          <span>Media &amp; Video Library</span>
           <span
             className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
               catalogView === 'media' ? 'bg-slate-950 text-cyan-300 font-bold' : 'bg-slate-800 text-slate-400'
@@ -1668,7 +1724,19 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
 
                       {/* Column 2: SKU / Slug */}
                       <td className="py-3 px-4 font-mono text-[11px]">
-                        <div className="text-slate-300">{p.sku || '—'}</div>
+                        {hasProductVariants(p) && p.variants && p.variants.length > 0 ? (
+                          <div>
+                            <span className="inline-block px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold">
+                              {p.variants.length} Variants
+                            </span>
+                            <div className="text-slate-400 text-[10px] truncate max-w-[160px] mt-0.5" title={p.variants.map((v) => v.sku || v.id).join(', ')}>
+                              {p.variants.slice(0, 3).map((v) => v.sku || v.id).join(', ')}
+                              {p.variants.length > 3 ? ` +${p.variants.length - 3}` : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-slate-300">{p.sku || '—'}</div>
+                        )}
                         <div className="text-slate-500 text-[10px] truncate max-w-[140px]" title={p.id}>
                           {p.id}
                         </div>
@@ -1683,40 +1751,65 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
 
                       {/* Column 4: Pricing */}
                       <td className="py-3 px-4 font-mono">
-                        {isPOR ? (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
-                            On Request
-                          </span>
-                        ) : (
-                          <div>
-                            <span className="text-white font-bold">₹{p.price?.toLocaleString('en-IN')}</span>
-                            {p.originalPrice && p.originalPrice > p.price && (
-                              <span className="text-[10px] text-slate-500 line-through ml-1.5">
-                                ₹{p.originalPrice.toLocaleString('en-IN')}
+                        {(() => {
+                          const priceSummary = getMarketplacePriceSummary(p);
+                          if (priceSummary.kind === 'por') {
+                            return (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-bold">
+                                On Request
                               </span>
-                            )}
-                          </div>
-                        )}
+                            );
+                          }
+                          if (hasProductVariants(p)) {
+                            return (
+                              <div>
+                                <span className="text-cyan-300 font-bold text-xs">{priceSummary.label}</span>
+                                {priceSummary.hasAnyPor && (
+                                  <span className="block text-[10px] text-amber-300">+ POR options</span>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div>
+                              <span className="text-white font-bold">₹{p.price?.toLocaleString('en-IN')}</span>
+                              {p.originalPrice && p.originalPrice > p.price && (
+                                <span className="text-[10px] text-slate-500 line-through ml-1.5">
+                                  ₹{p.originalPrice.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Column 5: Inventory */}
                       <td className="py-3 px-4 font-mono text-[11px]">
-                        {!p.inStock || p.stockCount <= 0 ? (
-                          <span className="inline-flex items-center gap-1 text-red-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                            Out of stock
-                          </span>
-                        ) : p.stockCount <= 5 ? (
-                          <span className="inline-flex items-center gap-1 text-amber-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            Low ({p.stockCount})
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-emerald-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                            {p.stockCount} units
-                          </span>
-                        )}
+                        {(() => {
+                          const eff = getEffectiveProductStock(p);
+                          if (eff.outOfStock) {
+                            return (
+                              <span className="inline-flex items-center gap-1 text-red-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                                Out of stock
+                              </span>
+                            );
+                          }
+                          if (eff.lowStock) {
+                            return (
+                              <span className="inline-flex items-center gap-1 text-amber-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                Low ({eff.totalStock})
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="inline-flex items-center gap-1 text-emerald-400">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              {eff.totalStock} units{hasProductVariants(p) ? ` (${p.variants?.filter((v) => v.isActive !== false).length || 0}v)` : ''}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Column 6: Image Status */}
@@ -1802,8 +1895,6 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
           <div className="md:hidden space-y-3">
             {products.map((p) => {
               const hasImage = p.images && p.images.length > 0;
-              const isVerified = p.imageStatus === 'VERIFIED';
-              const isPOR = Boolean(p.priceOnRequest);
               const isArchived = Boolean(p.isArchived);
 
               return (
@@ -1845,21 +1936,18 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-800/60 text-xs">
                     <div>
-                      {isPOR ? (
-                        <span className="text-amber-400 font-bold font-mono">Price On Request</span>
-                      ) : (
-                        <span className="text-white font-bold font-mono">₹{p.price?.toLocaleString('en-IN')}</span>
-                      )}
+                      <span className={`font-bold font-mono ${getMarketplacePriceSummary(p).kind === 'por' ? 'text-amber-400' : 'text-white'}`}>
+                        {getMarketplacePriceSummary(p).label}
+                      </span>
                     </div>
 
                     <div className="font-mono text-[11px]">
-                      {!p.inStock || p.stockCount <= 0 ? (
-                        <span className="text-red-400">Out of Stock</span>
-                      ) : p.stockCount <= 5 ? (
-                        <span className="text-amber-400">Low Stock ({p.stockCount})</span>
-                      ) : (
-                        <span className="text-emerald-400">{p.stockCount} in stock</span>
-                      )}
+                      {(() => {
+                        const eff = getEffectiveProductStock(p);
+                        if (eff.outOfStock) return <span className="text-red-400">Out of Stock</span>;
+                        if (eff.lowStock) return <span className="text-amber-400">Low Stock ({eff.totalStock})</span>;
+                        return <span className="text-emerald-400">{eff.totalStock} in stock</span>;
+                      })()}
                     </div>
                   </div>
 
@@ -1899,6 +1987,14 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
       )}
     </>
   )}
+
+      {/* ── Inventory & Variant Stock Management View ─────────────────────────── */}
+      {catalogView === 'inventory' && (
+        <CatalogInventoryPanel
+          showToast={showToast}
+          onInventoryMutated={() => fetchCatalogData()}
+        />
+      )}
 
       {/* ── Media & Video Library View ────────────────────────────────────────── */}
       {catalogView === 'media' && (
@@ -2591,124 +2687,164 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
               {/* ── STEP 3: PRICING & STOCK ── */}
               {activeStep === 3 && (
                 <div className="space-y-4">
-                  {/* Pricing Mode Radio */}
-                  <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
-                    <span className="font-semibold text-slate-200 block">Pricing Architecture</span>
-                    <div className="flex items-center gap-6">
-                      <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="pricingMode"
-                          checked={!formState.priceOnRequest}
-                          onChange={() => setFormState((prev) => ({ ...prev, priceOnRequest: false }))}
-                          className="text-cyan-400 focus:ring-cyan-400"
-                        />
-                        Fixed Price (Direct Checkout / WhatsApp Quotation)
-                      </label>
+                  {/* Independent Variants vs Single Product Section */}
+                  <VariantManagerSection
+                    hasVariants={hasProductVariants(formState)}
+                    onHasVariantsChange={(next) =>
+                      setFormState((prev) => ({
+                        ...prev,
+                        hasVariants: next,
+                        ...(next ? {} : { variants: [] }),
+                      }))
+                    }
+                    variants={formState.variants || []}
+                    onVariantsChange={(nextVariants) => {
+                      const summary = getMarketplacePriceSummary({ hasVariants: true, variants: nextVariants });
+                      const totalStock = nextVariants.reduce(
+                        (sum, v) => (v.isActive === false ? sum : sum + Math.max(0, Number(v.stock ?? v.stockCount ?? 0))),
+                        0,
+                      );
+                      setFormState((prev) => ({
+                        ...prev,
+                        hasVariants: true,
+                        variants: nextVariants as ProductVariant[],
+                        price: summary.minPrice,
+                        priceOnRequest: summary.kind === 'por',
+                        stockCount: totalStock,
+                        inStock: summary.purchasableVariantCount > 0,
+                      }));
+                    }}
+                    parentSku={formState.sku}
+                    parentImages={formState.images || []}
+                    savedVariantIds={
+                      editingProduct && Array.isArray(editingProduct.variants)
+                        ? editingProduct.variants.map((v) => String(v.id || '')).filter(Boolean)
+                        : []
+                    }
+                  />
 
-                      <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="pricingMode"
-                          checked={Boolean(formState.priceOnRequest)}
-                          onChange={() => setFormState((prev) => ({ ...prev, priceOnRequest: true, price: 0 }))}
-                          className="text-cyan-400 focus:ring-cyan-400"
-                        />
-                        Price on Request (POR) — Specimen / Bespoke
-                      </label>
-                    </div>
-                  </div>
+                  {/* Standalone Pricing & Stock (only editable when NOT managed by independent variants) */}
+                  {!hasProductVariants(formState) && (
+                    <>
+                      <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">
+                        <span className="font-semibold text-slate-200 block">Pricing Architecture</span>
+                        <div className="flex items-center gap-6">
+                          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="pricingMode"
+                              checked={!formState.priceOnRequest}
+                              onChange={() => setFormState((prev) => ({ ...prev, priceOnRequest: false }))}
+                              className="text-cyan-400 focus:ring-cyan-400"
+                            />
+                            Fixed Price (Direct Checkout / WhatsApp Quotation)
+                          </label>
 
-                  {!formState.priceOnRequest ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="font-semibold text-slate-200 block mb-1">
-                          Selling Price (₹ INR) <span className="text-rose-400">*</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={formState.price ?? 0}
-                          onChange={(e) => setFormState((prev) => ({ ...prev, price: Number(e.target.value) }))}
-                          className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
-                        />
+                          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="pricingMode"
+                              checked={Boolean(formState.priceOnRequest)}
+                              onChange={() => setFormState((prev) => ({ ...prev, priceOnRequest: true, price: 0 }))}
+                              className="text-cyan-400 focus:ring-cyan-400"
+                            />
+                            Price on Request (POR) — Specimen / Bespoke
+                          </label>
+                        </div>
                       </div>
 
-                      <div>
-                        <label className="font-semibold text-slate-200 block mb-1">Compare-At / Original Price (₹)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={formState.originalPrice ?? ''}
-                          onChange={(e) =>
-                            setFormState((prev) => ({
-                              ...prev,
-                              originalPrice: e.target.value ? Number(e.target.value) : undefined,
-                            }))
-                          }
-                          placeholder="Optional strikethrough price"
-                          className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
-                        />
+                      {!formState.priceOnRequest ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="font-semibold text-slate-200 block mb-1">
+                              Selling Price (₹ INR) <span className="text-rose-400">*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={formState.price ?? 0}
+                              onChange={(e) => setFormState((prev) => ({ ...prev, price: Number(e.target.value) }))}
+                              className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="font-semibold text-slate-200 block mb-1">Compare-At / Original Price (₹)</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={formState.originalPrice ?? ''}
+                              onChange={(e) =>
+                                setFormState((prev) => ({
+                                  ...prev,
+                                  originalPrice: e.target.value ? Number(e.target.value) : undefined,
+                                }))
+                              }
+                              placeholder="Optional strikethrough price"
+                              className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs">
+                          ℹ️ Price on Request items do not display a numerical price publicly. The product JSON-LD schema
+                          will safely emit an inquiry-based offer without generating fake zero values.
+                        </div>
+                      )}
+
+                      {/* Stock & Availability */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                        <div>
+                          <label className="font-semibold text-slate-200 block mb-1">Stock Unit Count</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={formState.stockCount ?? 0}
+                            onChange={(e) =>
+                              setFormState((prev) => ({
+                                ...prev,
+                                stockCount: Number(e.target.value),
+                                inStock: Number(e.target.value) > 0,
+                              }))
+                            }
+                            className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="font-semibold text-slate-200 block mb-1">In Stock Switch</label>
+                          <select
+                            value={formState.inStock ? 'true' : 'false'}
+                            onChange={(e) => setFormState((prev) => ({ ...prev, inStock: e.target.value === 'true' }))}
+                            className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3 text-xs text-white"
+                          >
+                            <option value="true">In Stock</option>
+                            <option value="false">Out of Stock</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="font-semibold text-slate-200 block mb-1">Availability Classification</label>
+                          <select
+                            value={formState.availabilityStatus || 'AVAILABLE'}
+                            onChange={(e) =>
+                              setFormState((prev) => ({
+                                ...prev,
+                                availabilityStatus: e.target.value as any,
+                              }))
+                            }
+                            className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3 text-xs text-white"
+                          >
+                            <option value="AVAILABLE">AVAILABLE</option>
+                            <option value="LIMITED">LIMITED (Low Quantity)</option>
+                            <option value="ON REQUEST">ON REQUEST (Import / Diver Order)</option>
+                            <option value="QUARANTINED">QUARANTINED (In Protocol)</option>
+                            <option value="OUT OF STOCK">OUT OF STOCK</option>
+                          </select>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs">
-                      ℹ️ Price on Request items do not display a numerical price publicly. The product JSON-LD schema
-                      will safely emit an inquiry-based offer without generating fake zero values.
-                    </div>
+                    </>
                   )}
-
-                  {/* Stock & Availability */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                    <div>
-                      <label className="font-semibold text-slate-200 block mb-1">Stock Unit Count</label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={formState.stockCount ?? 0}
-                        onChange={(e) =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            stockCount: Number(e.target.value),
-                            inStock: Number(e.target.value) > 0,
-                          }))
-                        }
-                        className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3.5 text-xs font-mono text-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="font-semibold text-slate-200 block mb-1">In Stock Switch</label>
-                      <select
-                        value={formState.inStock ? 'true' : 'false'}
-                        onChange={(e) => setFormState((prev) => ({ ...prev, inStock: e.target.value === 'true' }))}
-                        className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3 text-xs text-white"
-                      >
-                        <option value="true">In Stock</option>
-                        <option value="false">Out of Stock</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="font-semibold text-slate-200 block mb-1">Availability Classification</label>
-                      <select
-                        value={formState.availabilityStatus || 'AVAILABLE'}
-                        onChange={(e) =>
-                          setFormState((prev) => ({
-                            ...prev,
-                            availabilityStatus: e.target.value as any,
-                          }))
-                        }
-                        className="w-full min-h-[42px] bg-slate-900 border border-slate-800 focus:border-cyan-400 rounded-xl px-3 text-xs text-white"
-                      >
-                        <option value="AVAILABLE">AVAILABLE</option>
-                        <option value="LIMITED">LIMITED (Low Quantity)</option>
-                        <option value="ON REQUEST">ON REQUEST (Import / Diver Order)</option>
-                        <option value="QUARANTINED">QUARANTINED (In Protocol)</option>
-                        <option value="OUT OF STOCK">OUT OF STOCK</option>
-                      </select>
-                    </div>
-                  </div>
                 </div>
               )}
 
@@ -3841,8 +3977,12 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
                         )}
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">SKU:</span>
-                        <span className="text-slate-300">{formState.sku || 'N/A'}</span>
+                        <span className="text-slate-500 block text-[10px]">SKU / VARIANTS:</span>
+                        <span className="text-slate-300">
+                          {hasProductVariants(formState)
+                            ? `${formState.variants?.length || 0} variants configured`
+                            : formState.sku || 'N/A'}
+                        </span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">CATEGORY:</span>
@@ -3851,12 +3991,20 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
                       <div>
                         <span className="text-slate-500 block text-[10px]">PRICING MODE:</span>
                         <span className="text-slate-300">
-                          {formState.priceOnRequest ? 'Price on Request' : `₹${formState.price?.toLocaleString('en-IN')}`}
+                          {hasProductVariants(formState)
+                            ? getMarketplacePriceSummary(formState).label
+                            : formState.priceOnRequest
+                              ? 'Price on Request'
+                              : `₹${formState.price?.toLocaleString('en-IN')}`}
                         </span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">STOCK UNITS:</span>
-                        <span className="text-slate-300">{formState.stockCount} units</span>
+                        <span className="text-slate-300">
+                          {hasProductVariants(formState)
+                            ? `${getEffectiveProductStock(formState).totalStock} units (variant aggregate)`
+                            : `${formState.stockCount} units`}
+                        </span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">MEDIA ASSETS:</span>
@@ -3875,6 +4023,21 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
                 </div>
               )}
             </div>
+
+            {/* Sticky Footer Error Notice */}
+            {editorError && (
+              <div className="px-4 sm:px-6 py-2.5 border-t border-rose-500/30 bg-rose-950/50 text-rose-200 text-xs flex items-center justify-between gap-2 shrink-0">
+                <span>⚠️ {editorError}</span>
+                <button
+                  type="button"
+                  onClick={() => setEditorError(null)}
+                  className="text-rose-300 hover:text-white font-bold px-1.5"
+                  aria-label="Dismiss error"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
 
             {/* Modal Footer Controls */}
             <div className="px-3 sm:px-6 py-3 sm:py-4 border-t border-slate-800/80 bg-slate-900/60 flex items-center justify-between gap-2 shrink-0">
@@ -3896,6 +4059,17 @@ export function ControlOsCatalog({ onReturnToOverview, showToast = () => {}, ini
                 >
                   Cancel
                 </button>
+
+                {editingProduct && activeStep < 7 && (
+                  <button
+                    type="button"
+                    onClick={handleSaveProduct}
+                    disabled={isSaving}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold text-xs disabled:opacity-50 transition-all flex items-center"
+                  >
+                    {isSaving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                )}
 
                 {activeStep < 7 ? (
                   <button

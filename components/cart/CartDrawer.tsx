@@ -393,7 +393,14 @@ export function CartDrawer() {
         city: customerCity.trim(),
         pincode: customerPincode.trim(),
         orderNotes: orderNotes.trim() || undefined,
-        items: cart.map((i) => ({ product: i.product, quantity: i.quantity })),
+        items: cart.map((i) => ({
+          product: i.product,
+          quantity: i.quantity,
+          parentProductId: i.parentProductId,
+          variantId: i.variantId,
+          variantName: i.variantName,
+          sku: i.sku || i.product.sku,
+        })),
         subtotal: cartTotal,
         totalAmount: finalPayableTotal,
         couponCode: appliedCoupon?.code,
@@ -421,8 +428,8 @@ export function CartDrawer() {
 
       const itemsSummary = cart
         .map(
-          ({ product, quantity }) =>
-            `• ${product.name} (Qty: ${quantity}) - ${
+          ({ product, quantity, sku }) =>
+            `• ${product.name}${(sku || product.sku) ? ` [${sku || product.sku}]` : ''} (Qty: ${quantity}) - ${
               product.price > 0 && !product.priceOnRequest
                 ? `₹${(product.price * quantity).toLocaleString('en-IN')}`
                 : 'Price on Request'
@@ -588,7 +595,10 @@ export function CartDrawer() {
             </Link>
           </div>
         ) : (
-          cart.map(({ product, quantity }) => (
+          cart.map(({ product, quantity, parentProductId, variantId, variantName, sku }) => {
+            const baseHref = `/marketplace/${parentProductId || product.id.split('__')[0]}${variantId ? `?variant=${encodeURIComponent(variantId)}` : ''}`;
+            const displaySku = sku || product.sku;
+            return (
             <div
               key={product.id}
               className="flex gap-3.5 p-3 rounded-xl border border-[rgba(255,255,255,0.08)] bg-[rgba(7,21,28,0.6)] backdrop-blur-sm"
@@ -601,7 +611,7 @@ export function CartDrawer() {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <Link
-                      href={`/marketplace/${product.id}`}
+                      href={baseHref}
                       onClick={handleClose}
                       className="font-body text-xs font-medium text-[--color-text] hover:text-[--color-accent] transition-colors truncate block"
                     >
@@ -615,9 +625,21 @@ export function CartDrawer() {
                       ✕
                     </button>
                   </div>
-                  <span className="text-[10px] text-[--color-muted] block mt-0.5">
-                    {product.categoryLabel}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span className="text-[10px] text-[--color-muted]">
+                      {product.categoryLabel}
+                    </span>
+                    {variantName && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 font-medium">
+                        {variantName}
+                      </span>
+                    )}
+                    {displaySku && (
+                      <span className="text-[10px] font-mono text-slate-400">
+                        SKU: {displaySku}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center justify-between mt-2.5">
                   <div className="flex items-center border border-[rgba(255,255,255,0.15)] bg-[rgba(255,255,255,0.03)] rounded-lg overflow-hidden">
@@ -647,7 +669,8 @@ export function CartDrawer() {
                 </div>
               </div>
             </div>
-          ))
+          );
+          })
         )}
       </div>
 
@@ -802,10 +825,13 @@ export function CartDrawer() {
             <div className="text-[10px] uppercase font-bold tracking-wider text-[--color-muted] mb-2">
               Order Summary ({cartCount} {cartCount === 1 ? 'item' : 'items'})
             </div>
-            {cart.map(({ product, quantity }) => (
+            {cart.map(({ product, quantity, sku }) => (
               <div key={product.id} className="flex items-center justify-between gap-2">
                 <span className="text-xs text-[--color-text] truncate">
                   {product.name}
+                  {(sku || product.sku) && (
+                    <span className="text-[10px] font-mono text-slate-400 ml-1">[{sku || product.sku}]</span>
+                  )}
                   <span className="text-[--color-muted] ml-1">×{quantity}</span>
                 </span>
                 <span className="text-xs font-bold text-[--color-accent] shrink-0">

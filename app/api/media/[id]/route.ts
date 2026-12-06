@@ -21,7 +21,7 @@ export interface ByteRange {
  * - Standard ranges: bytes=0-, bytes=100-500, bytes=100-
  * - Unsatisfiable ranges: bytes=999999-999999, bytes=-0, bytes=500-100
  */
-export function parseByteRange(
+function parseByteRange(
   rangeHeader: string,
   totalSize: number
 ): { type: 'range'; range: ByteRange } | { type: 'unsatisfiable' } | { type: 'none' } {
